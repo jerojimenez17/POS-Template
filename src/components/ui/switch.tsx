@@ -9,12 +9,14 @@ interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 
 }
 
 const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
-  ({ className, checked, onCheckedChange, disabled, ...props }, ref) => {
+  ({ className, checked, onCheckedChange, disabled, "aria-label": ariaLabel, ...props }, ref) => {
     return (
       <button
         type="button"
         role="switch"
+        aria-label={ariaLabel}
         aria-checked={checked}
+        data-state={checked ? "checked" : "unchecked"}
         disabled={disabled}
         onClick={() => !disabled && onCheckedChange(!checked)}
         className={cn(

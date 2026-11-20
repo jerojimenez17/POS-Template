@@ -6,6 +6,24 @@ import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "@/lib/auth";
 import { fail } from "@/lib/action-result";
+import { z } from "zod";
+
+const updateBusinessFeaturesSchema = z.object({
+  businessId: z.string().trim().min(1),
+  plan: z.nativeEnum(Plan),
+  hasAfipBilling: z.boolean(),
+  hasPublicCatalog: z.boolean(),
+  hasClientLedger: z.boolean(),
+  hasMultiCashbox: z.boolean(),
+  hasSupplierFilter: z.boolean(),
+  hasBudget: z.boolean(),
+  hasNegativeStock: z.boolean(),
+  hasBranches: z.boolean().optional(),
+  maxUsers: z.number().int().positive(),
+  maxProducts: z.number().int().positive(),
+});
+
+type UpdateBusinessFeaturesInput = z.infer<typeof updateBusinessFeaturesSchema>;
 
 export const promoteToAdmin = async (userId: string, businessName: string, slug: string) => {
   try {
@@ -99,61 +117,69 @@ export const deleteBusiness = async (businessId: string) => {
     }
 };
 
-export const updateBusinessFeaturesAction = async (payload: {
-  businessId: string;
-  plan: Plan;
-  hasAfipBilling: boolean;
-  hasPublicCatalog: boolean;
-  hasClientLedger: boolean;
-  hasMultiCashbox: boolean;
-  hasSupplierFilter: boolean;
-  hasBudget: boolean;
-  hasNegativeStock: boolean;
-  maxUsers: number;
-  maxProducts: number;
-}) => {
+export const updateBusinessFeaturesAction = async (payload: UpdateBusinessFeaturesInput) => {
   const session = await auth();
 
   if (session?.user?.role !== UserRole.SUPER_ADMIN) {
     return { success: false, error: "No autorizado" };
   }
 
+  const validatedPayload = updateBusinessFeaturesSchema.safeParse(payload);
+  if (!validatedPayload.success) return { success: false, error: "Datos de características inválidos" };
+  const input = validatedPayload.data;
+
   try {
     await db.$transaction(async (tx) => {
       const business = await tx.business.findUnique({
-        where: { id: payload.businessId },
+        where: { id: input.businessId },
       });
 
       if (!business) {
         throw new Error("Negocio no encontrado");
       }
 
+      const existingFeatures = input.hasBranches === undefined || input.hasBranches === false
+        ? await tx.businessFeatures.findUnique({ where: { businessId: input.businessId } })
+        : null;
+      const hasBranches = input.hasBranches ?? existingFeatures?.hasBranches ?? false;
+
+      // Do not perform a non-serialized count-then-disable. Branch session
+      // opening still needs the same PostgreSQL coordination lock before this
+      // transition can safely be enabled.
+      if (existingFeatures?.hasBranches === true && !hasBranches) {
+        throw new Error(
+          "No se desactivaron las sucursales: el apagado seguro está bloqueado hasta coordinarlo transaccionalmente con la apertura de sesiones. Cierre cualquier sesión de sucursal y reintente cuando el flujo de apertura con bloqueo esté disponible.",
+        );
+      }
+
       await tx.businessFeatures.upsert({
-        where: { businessId: payload.businessId },
+        where: { businessId: input.businessId },
         update: {
-          plan: payload.plan,
-          hasAfipBilling: payload.hasAfipBilling,
-          hasPublicCatalog: payload.hasPublicCatalog,
-          hasClientLedger: payload.hasClientLedger,
-          hasMultiCashbox: payload.hasMultiCashbox,
-          hasSupplierFilter: payload.hasSupplierFilter,
-          hasBudget: payload.hasBudget,
-          hasNegativeStock: payload.hasNegativeStock,
-          maxUsers: payload.maxUsers,
-          maxProducts: payload.maxProducts,
+          plan: input.plan,
+          hasAfipBilling: input.hasAfipBilling,
+          hasPublicCatalog: input.hasPublicCatalog,
+          hasClientLedger: input.hasClientLedger,
+          hasMultiCashbox: input.hasMultiCashbox,
+          hasSupplierFilter: input.hasSupplierFilter,
+          hasBudget: input.hasBudget,
+          hasNegativeStock: input.hasNegativeStock,
+          hasBranches,
+          maxUsers: input.maxUsers,
+          maxProducts: input.maxProducts,
         },
         create: {
-          businessId: payload.businessId,
-          plan: payload.plan,
-          hasAfipBilling: payload.hasAfipBilling,
-          hasPublicCatalog: payload.hasPublicCatalog,
-          hasClientLedger: payload.hasClientLedger,
-          hasMultiCashbox: payload.hasMultiCashbox,
-          hasSupplierFilter: payload.hasSupplierFilter,
-          hasBudget: payload.hasBudget,
-          hasNegativeStock: payload.hasNegativeStock,
-          maxUsers: payload.maxUsers,
-          maxProducts: payload.maxProducts,
+          businessId: input.businessId,
+          plan: input.plan,
+          hasAfipBilling: input.hasAfipBilling,
+          hasPublicCatalog: input.hasPublicCatalog,
+          hasClientLedger: input.hasClientLedger,
+          hasMultiCashbox: input.hasMultiCashbox,
+          hasSupplierFilter: input.hasSupplierFilter,
+          hasBudget: input.hasBudget,
+          hasNegativeStock: input.hasNegativeStock,
+          hasBranches,
+          maxUsers: input.maxUsers,
+          maxProducts: input.maxProducts,
         },
       });
     });

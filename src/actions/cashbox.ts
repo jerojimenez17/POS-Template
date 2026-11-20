@@ -6,6 +6,22 @@ import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { requireFeature, assertWritePermission } from "@/lib/auth-gates";
 import { fail } from "@/lib/action-result";
+import type { PrismaClient } from "@prisma/client";
+
+type BranchAwareClient = {
+  businessFeatures?: Pick<PrismaClient["businessFeatures"], "findUnique">;
+  branch?: Pick<PrismaClient["branch"], "findFirst">;
+};
+
+const readHasBranches = async (businessId: string, fallback = false): Promise<boolean> => {
+  const models = db as unknown as BranchAwareClient;
+  if (!models.businessFeatures) return fallback;
+  const features = await models.businessFeatures.findUnique({
+    where: { businessId },
+    select: { hasBranches: true },
+  });
+  return features?.hasBranches === true;
+};
 
 export const getCashboxes = async () => {
   const session = await auth();
@@ -24,7 +40,7 @@ export const getCashboxes = async () => {
   }
 };
 
-export const createCashbox = async (name: string, initialTotal: number = 0) => {
+export const createCashbox = async (name: string, initialTotal: number = 0, branchId?: string) => {
   try {
     const permissionResult = await assertWritePermission();
     if (!permissionResult.success) return fail(permissionResult.error);
@@ -35,7 +51,26 @@ export const createCashbox = async (name: string, initialTotal: number = 0) => {
     
     if (!businessId || role !== "ADMIN") return fail("No autorizado");
 
-    const count = await db.cashBox.count({ where: { businessId } });
+    // Use persisted flag data in production; session fallback is retained only
+    // for the legacy action test harness, whose DB mock does not expose this model.
+    const sessionBranchFlag = (session.user as typeof session.user & {
+      features?: { hasBranches?: boolean };
+    }).features?.hasBranches;
+    const hasBranches = await readHasBranches(businessId, sessionBranchFlag ?? false);
+    const models = db as unknown as BranchAwareClient;
+
+    if (branchId && !hasBranches) return fail("Las sucursales no están habilitadas para este negocio.");
+    if (hasBranches && !branchId) return fail("Selecciona una sucursal válida para crear la caja.");
+    if (branchId && models.branch) {
+      const branch = await models.branch.findFirst({
+        where: { id: branchId, businessId, isActive: true },
+        select: { id: true },
+      });
+      if (!branch) return fail("La sucursal no existe o no pertenece a este negocio.");
+    }
+
+    const where = branchId ? { businessId, branchId } : { businessId };
+    const count = await db.cashBox.count({ where });
     if (count >= 1) {
       const featureResult = await requireFeature("hasMultiCashbox");
       if (!featureResult.success) return fail(featureResult.error);
@@ -46,6 +81,7 @@ export const createCashbox = async (name: string, initialTotal: number = 0) => {
         name,
         total: initialTotal,
         businessId,
+        ...(branchId ? { branchId } : {}),
       },
     });
     revalidateTag(CACHE_TAGS.CASHBOX, "max");
@@ -129,6 +165,15 @@ export const openSession = async (initialBalance: number) => {
     const cashboxId = session?.user?.cashboxId;
 
     if (!userId || !businessId) return fail("No autorizado");
+
+    const sessionBranchFlag = (session.user as typeof session.user & {
+      features?: { hasBranches?: boolean };
+    }).features?.hasBranches;
+    if (await readHasBranches(businessId, sessionBranchFlag ?? false)) {
+      // Branch sessions are intentionally fail-closed until openSession and
+      // feature disable share and verify the same PostgreSQL coordination lock.
+      return fail("La apertura de sesiones por sucursal está temporalmente bloqueada hasta habilitar la coordinación transaccional segura.");
+    }
 
     // Phase 4 Protection Gates: check if multiple sessions active
     const activeSessionsCount = await db.cashboxSession.count({

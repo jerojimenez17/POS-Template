@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition } from "react";
 import { Plan } from "@prisma/client";
 import { updateBusinessFeaturesAction } from "@/actions/superadmin";
 import { Switch } from "@/components/ui/switch";
@@ -41,6 +41,7 @@ interface FeaturesFormProps {
     hasSupplierFilter: boolean;
     hasBudget: boolean;
     hasNegativeStock: boolean;
+    hasBranches: boolean;
     maxUsers: number;
     maxProducts: number;
   };
@@ -163,14 +164,12 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
   const [hasSupplierFilter, setHasSupplierFilter] = useState(initialFeatures.hasSupplierFilter);
   const [hasBudget, setHasBudget] = useState(initialFeatures.hasBudget);
   const [hasNegativeStock, setHasNegativeStock] = useState(initialFeatures.hasNegativeStock);
+  const [hasBranches, setHasBranches] = useState(initialFeatures.hasBranches ?? false);
   const [maxUsers, setMaxUsers] = useState(initialFeatures.maxUsers);
   const [maxProducts, setMaxProducts] = useState(initialFeatures.maxProducts);
 
-  const [isCustomOverride, setIsCustomOverride] = useState(false);
-
-  // Check if current states match any standard preset exactly
-  useEffect(() => {
-    const matchingPreset = PRESETS.find(
+  // Branch enablement is intentionally excluded from subscription presets.
+  const isCustomOverride = !PRESETS.some(
       (p) =>
         p.plan === selectedPlan &&
         p.hasAfipBilling === hasAfipBilling &&
@@ -183,8 +182,6 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
         p.maxUsers === maxUsers &&
         p.maxProducts === maxProducts
     );
-    setIsCustomOverride(!matchingPreset);
-  }, [selectedPlan, hasAfipBilling, hasPublicCatalog, hasClientLedger, hasMultiCashbox, hasSupplierFilter, hasBudget, hasNegativeStock, maxUsers, maxProducts]);
 
   // Handle preset selection
   const handlePresetSelect = (preset: PlanPreset) => {
@@ -214,6 +211,7 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
         hasSupplierFilter,
         hasBudget,
         hasNegativeStock,
+        hasBranches,
         maxUsers,
         maxProducts,
       };
@@ -462,6 +460,20 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
               </div>
               <Switch checked={hasNegativeStock} onCheckedChange={setHasNegativeStock} />
             </div>
+            <div className="flex items-start justify-between py-4 gap-4">
+              <div className="flex gap-3">
+                <div className="p-2 rounded-lg bg-cyan-500/10 text-cyan-600 shrink-0 mt-0.5">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Sucursales</h4>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                    Funcionalidad en implementación: todavía no habilita la operación POS por sucursal. Con el flag activo, la apertura de sesiones está bloqueada y no se permite desactivarlo temporalmente por seguridad.
+                  </p>
+                </div>
+              </div>
+              <Switch aria-label="Sucursales" checked={hasBranches} onCheckedChange={setHasBranches} />
+            </div>
           </CardContent>
         </Card>
 
@@ -597,6 +609,7 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
                   setHasSupplierFilter(initialFeatures.hasSupplierFilter);
                   setHasBudget(initialFeatures.hasBudget);
                   setHasNegativeStock(initialFeatures.hasNegativeStock);
+                  setHasBranches(initialFeatures.hasBranches ?? false);
                   setMaxUsers(initialFeatures.maxUsers);
                   setMaxProducts(initialFeatures.maxProducts);
                   toast.info("Configuración revertida a los valores guardados.");

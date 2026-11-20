@@ -47,6 +47,7 @@ model Business {
   users User[] @relation("BusinessUsers")
 
   products        Product[]
+  branches        Branch[]
   suppliers       Supplier[]
   categories      Category[]
   subcategories   Subcategory[]
@@ -112,10 +113,48 @@ model CashBox {
   total      Float    @default(0)
   businessId String
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
   updatedAt  DateTime @updatedAt
 
   users    User[]
   sessions CashboxSession[]
+
+  @@index([businessId, branchId])
+}
+
+model Branch {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  name       String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  users         User[]
+  orders        Order[]
+  cashBoxes     CashBox[]
+  sessions      CashboxSession[]
+  productPrices BranchProductPrice[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+}
+
+model BranchProductPrice {
+  id        String   @id @default(cuid())
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  salePrice Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, productId])
+  @@index([branchId])
+  @@index([productId])
 }
 
 enum SessionStatus {
@@ -131,6 +170,8 @@ model CashboxSession {
   user       User     @relation(fields: [userId], references: [id])
   businessId String
   business   Business @relation(fields: [businessId], references: [id])
+  branchId   String?
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
   startTime      DateTime      @default(now())
   endTime        DateTime?
@@ -144,6 +185,7 @@ model CashboxSession {
   cashMovements CashMovement[]
 
   @@index([businessId, startTime])
+  @@index([businessId, branchId, status])
 }
 
 model User {
@@ -158,12 +200,18 @@ model User {
 
   businessId   String
   business     Business      @relation("BusinessUsers", fields: [businessId], references: [id])
+  branchId     String?
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
   orderUpdates OrderUpdate[]
   requestedSaleReturns SaleReturn[] @relation("SaleReturnRequester")
 
   cashboxId String?
   cashbox   CashBox?         @relation(fields: [cashboxId], references: [id])
   sessions  CashboxSession[]
+
+  soldOrders Order[] @relation("OrderSeller")
+
+  @@index([businessId, branchId])
 }
 
 // Enums
@@ -240,6 +288,7 @@ model Product {
   stockMovements  StockMovement[]
   saleReturnItems SaleReturnItem[]
   shortcutConfigs ShortcutConfig[]
+  branchPrices    BranchProductPrice[]
 
   @@index([businessId])
   @@index([businessId, description])
@@ -365,6 +414,10 @@ model Order {
 
   businessId String
   business   Business @relation(fields: [businessId], references: [id])
+  branchId   String?
+  branch     Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  sellerId   String?
+  sellerUser User? @relation("OrderSeller", fields: [sellerId], references: [id], onDelete: SetNull)
 
   items          OrderItem[]
   returns        SaleReturn[]
@@ -389,6 +442,8 @@ model Order {
 
   @@index([businessId, date])
   @@index([businessId, paidStatus, status, date])
+  @@index([businessId, branchId, date])
+  @@index([businessId, sellerId, date])
 }
 
 enum OrderUpdateType {
@@ -696,6 +751,7 @@ model BusinessFeatures {
   hasSupplierFilter Boolean @default(false)
   hasBudget        Boolean @default(false)
   hasNegativeStock Boolean @default(false)
+  hasBranches      Boolean @default(false)
 
   // Operational Limits
   maxUsers    Int @default(1)

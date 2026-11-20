@@ -20,6 +20,7 @@ export type ExtendedUser = DefaultSession["user"] & {
       hasSupplierFilter: boolean;
       hasBudget: boolean;
       hasNegativeStock: boolean;
+      hasBranches?: boolean;
       maxUsers: number;
       maxProducts: number;
     };

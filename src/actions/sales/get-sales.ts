@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { PAGINATION } from "@/lib/pagination";
 import type BillState from "@/models/BillState";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { normalizePaymentMethod } from "@/utils/payment-methods";
 import { classifySalesSearchPresentation } from "@/services/sales-document-classification";
 import { mapOrderToBillState } from "./history";
@@ -17,6 +17,7 @@ export interface SalesFilters {
   startDate?: string;
   endDate?: string;
   seller?: string;
+  branchId?: string;
 }
 
 export interface GetSalesParams {
@@ -42,12 +43,41 @@ export const getSalesAction = async (
     const businessId = session?.user?.businessId;
     if (!businessId) return { sales: [], nextCursor: null };
 
+    const role = session.user.role;
+    const branchFeatureModel = (db as unknown as {
+      businessFeatures?: Pick<PrismaClient["businessFeatures"], "findUnique">;
+    }).businessFeatures;
+    const branchFeatures = await branchFeatureModel?.findUnique({
+      where: { businessId },
+      select: { hasBranches: true },
+    });
+    const hasBranches = branchFeatures?.hasBranches === true;
+
     const requestedTake = params?.take ?? PAGINATION.SALES_MAX;
     const take = Number.isFinite(requestedTake)
       ? Math.min(Math.max(Math.floor(requestedTake), 1), PAGINATION.SALES_MAX)
       : PAGINATION.SALES_MAX;
     const filters = params?.filters;
     const where: Prisma.OrderWhereInput = { businessId, paidStatus: "pago" };
+    if (hasBranches && role === "USER") {
+      const persistedUser = session.user.id
+        ? await db.user.findUnique({
+            where: { id: session.user.id, businessId },
+            select: { branchId: true },
+          })
+        : null;
+      if (!persistedUser?.branchId) return { sales: [], nextCursor: null };
+      // The assigned branch is authoritative; a caller-supplied selector is ignored.
+      where.branchId = persistedUser.branchId;
+    } else if (hasBranches && role === "ADMIN" && filters?.branchId) {
+      // The tenant predicate remains mandatory, so an external branch ID can
+      // never reveal orders from another Business.
+      where.branchId = filters.branchId;
+    } else if (filters?.branchId && !hasBranches) {
+      return { sales: [], nextCursor: null };
+    } else if (filters?.branchId && role !== "ADMIN") {
+      return { sales: [], nextCursor: null };
+    }
     if (filters?.seller) where.seller = filters.seller;
     if (filters?.paymentMethods?.length) {
       const paymentMethods = [...new Set(filters.paymentMethods.map(normalizePaymentMethod))];
