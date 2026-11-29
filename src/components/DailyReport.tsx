@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { getDailyReportAction } from "@/actions/sales";
+import { getDailyReportAction } from "@/actions/sales/get-daily-report";
 import {
   Card,
   CardContent,
