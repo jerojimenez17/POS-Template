@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { getDailyReportAction } from "@/actions/sales";
+import { getDailyReportAction } from "@/actions/sales/get-daily-report";
 import {
   Card,
   CardContent,
@@ -24,7 +24,6 @@ import { format, addDays, subDays, addMonths, subMonths, addYears, subYears, sta
 import { es } from "date-fns/locale";
 import StockActivityModal, { StockActivityItem } from "./StockActivityModal";
 import { pusherClient } from "@/lib/pusher-client";
-import { Session } from "next-auth";
 
 export interface PeriodicReportData {
   totalSales: number;
@@ -43,7 +42,9 @@ export interface PeriodicReportData {
 
 interface PeriodicReportProps {
   period: "daily" | "monthly" | "yearly";
-  session?: Session | null;
+  session?: {
+    user?: { businessId?: string | null } | null;
+  } | null;
 }
 
 const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
