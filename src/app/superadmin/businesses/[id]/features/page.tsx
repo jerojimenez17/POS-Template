@@ -1,13 +1,14 @@
-import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight, Shield, Calendar, Building, Hash } from "lucide-react";
 import { FeaturesForm } from "./FeaturesForm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { resolveFeatures } from "@/lib/plan-resolver";
+import { apiFetch } from "@/lib/api/client";
+import { flattenEntitlements } from "@/lib/api/auth-server";
+import type { ResolvedFeatures } from "@/types/plan";
 
 interface FeaturesPageProps {
   params: Promise<{
@@ -15,112 +16,90 @@ interface FeaturesPageProps {
   }>;
 }
 
+type ApiPlan = {
+  id: string;
+  name: string;
+  description: string | null;
+  features: Record<string, unknown>;
+  limits: Record<string, unknown>;
+  display_order: number;
+  is_active: boolean;
+};
+
+type ApiBusiness = {
+  id: string;
+  name: string;
+  slug: string;
+  plan_name: string | null;
+  owner_name: string | null;
+  owner_email: string | null;
+  created_at: string;
+};
+
+type ApiEntitlements = {
+  plan: string;
+  features: Record<string, unknown>;
+  limits: Record<string, unknown>;
+  source: string;
+};
+
 export default async function BusinessFeaturesPage({ params }: FeaturesPageProps) {
   const session = await auth();
 
-  // Validate session and SUPER_ADMIN role
   if (!session || session.user?.role !== UserRole.SUPER_ADMIN) {
     redirect("/auth/login");
   }
 
   const { id } = await params;
+  const [plans, business, entitlements] = await Promise.all([
+    apiFetch<ApiPlan[]>("/admin/plans"),
+    apiFetch<ApiBusiness>(`/admin/businesses/${encodeURIComponent(id)}`),
+    apiFetch<ApiEntitlements>(
+      `/admin/businesses/${encodeURIComponent(id)}/entitlements`,
+    ),
+  ]);
 
-  // Load all active plan definitions for the plan selector
-  const planDefinitions = await db.planDefinition.findMany({
-    orderBy: { displayOrder: "asc" },
-    where: { isActive: true },
-  });
+  const planDefinitions = plans
+    .filter((plan) => plan.is_active)
+    .map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      features: plan.features,
+      limits: plan.limits,
+      description: plan.description,
+      displayOrder: plan.display_order,
+    }));
 
-  // Eager-load the target business with its plan definition
-  const business = await db.business.findUnique({
-    where: { id },
-    include: {
-      planDefinition: true,
-      users: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
-  });
+  const resolved = flattenEntitlements(entitlements) as ResolvedFeatures;
+  const planDefinitionId =
+    plans.find((plan) => plan.name === entitlements.plan)?.id ??
+    plans.find((plan) => plan.name === business.plan_name)?.id ??
+    "";
 
-  // If business is not found, redirect to `/superadmin/businesses`
-  if (!business) {
-    redirect("/superadmin/businesses");
-  }
-
-  // Resolve initial features: if PlanDefinition exists, resolve defaults directly
-  type InitialBusinessFeatures = {
-    businessId: string;
-    planDefinitionId: string;
-    plan: string;
-    hasAfipBilling: boolean;
-    hasPublicCatalog: boolean;
-    hasClientLedger: boolean;
-    hasMultiCashbox: boolean;
-    hasSupplierFilter: boolean;
-    hasBudget: boolean;
-    hasNegativeStock: boolean;
-    maxUsers: number;
-    maxProducts: number;
-    maxCashboxes: number;
-    maxClients: number;
-    dailySalesLimit: number;
+  const businessFeatures = {
+    businessId: business.id,
+    planDefinitionId,
+    plan: entitlements.plan,
+    hasAfipBilling: resolved.hasAfipBilling,
+    hasPublicCatalog: resolved.hasPublicCatalog,
+    hasClientLedger: resolved.hasClientLedger,
+    hasMultiCashbox: resolved.hasMultiCashbox,
+    hasSupplierFilter: resolved.hasSupplierFilter,
+    hasBudget: resolved.hasBudget,
+    hasNegativeStock: resolved.hasNegativeStock ?? false,
+    maxUsers: resolved.maxUsers,
+    maxProducts: resolved.maxProducts,
+    maxCashboxes: resolved.maxCashboxes,
+    maxClients: resolved.maxClients,
+    dailySalesLimit: resolved.dailySalesLimit,
   };
 
-  let businessFeatures: InitialBusinessFeatures;
-
-  if (business.planDefinition) {
-    const resolved = resolveFeatures(
-      {
-        features: business.planDefinition.features as Record<string, unknown>,
-        limits: business.planDefinition.limits as Record<string, unknown>,
-      },
-      null,
-    );
-
-    businessFeatures = {
-      businessId: business.id,
-      planDefinitionId: business.planDefinition.id,
-      plan: business.planDefinition.name,
-      hasAfipBilling: resolved.hasAfipBilling,
-      hasPublicCatalog: resolved.hasPublicCatalog,
-      hasClientLedger: resolved.hasClientLedger,
-      hasMultiCashbox: resolved.hasMultiCashbox,
-      hasSupplierFilter: resolved.hasSupplierFilter,
-      hasBudget: resolved.hasBudget,
-      hasNegativeStock: resolved.hasNegativeStock ?? false,
-      maxUsers: resolved.maxUsers,
-      maxProducts: resolved.maxProducts,
-      maxCashboxes: resolved.maxCashboxes,
-      maxClients: resolved.maxClients,
-      dailySalesLimit: resolved.dailySalesLimit,
-    };
-  } else {
-    businessFeatures = {
-      businessId: business.id,
-      planDefinitionId: planDefinitions.find((p) => p.name === "BASIC")?.id ?? "",
-      plan: "BASIC",
-      hasAfipBilling: false,
-      hasPublicCatalog: false,
-      hasClientLedger: false,
-      hasMultiCashbox: false,
-      hasSupplierFilter: false,
-      hasBudget: false,
-      hasNegativeStock: false,
-      maxUsers: 1,
-      maxProducts: 100,
-      maxCashboxes: 1,
-      maxClients: 50,
-      dailySalesLimit: 999999,
-    };
-  }
-
-  const owner = business.users.find((u) => u.id === business.userId) || business.users[0];
-
-  return (
+  const owner = {
+    name: business.owner_name,
+    email: business.owner_email,
+  };
+  const createdAt = new Date(business.created_at);
+return (
     <div className="container mx-auto space-y-8 p-6 max-w-7xl animate-fade-in">
       {/* High-Fidelity Breadcrumbs */}
       <nav className="flex items-center space-x-2 text-sm text-gray-500 font-medium">
@@ -211,8 +190,8 @@ export default async function BusinessFeaturesPage({ params }: FeaturesPageProps
               </div>
               <div className="flex flex-col">
                 <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Owner Contact</span>
-                <span className="text-sm font-semibold text-slate-200 truncate max-w-[200px]" title={owner?.email || "N/A"}>
-                  {owner?.name || owner?.email || "Sin dueño"}
+                <span className="text-sm font-semibold text-slate-200 truncate max-w-[200px]" title={owner.email || "N/A"}>
+                  {owner.name || owner.email || "Sin due?o"}
                 </span>
               </div>
             </div>
@@ -224,7 +203,7 @@ export default async function BusinessFeaturesPage({ params }: FeaturesPageProps
               <div className="flex flex-col">
                 <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Created At</span>
                 <span className="text-sm font-semibold text-slate-200">
-                  {business.createdAt.toLocaleDateString("es-AR", {
+                  {createdAt.toLocaleDateString("es-AR", {
                     year: "numeric",
                     month: "long",
                     day: "numeric",

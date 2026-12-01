@@ -1,7 +1,7 @@
 "use server";
 
 import { auth } from "../../auth";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import type { AfipPointSaleError } from "@/services/afip/point-sale-validation";
 

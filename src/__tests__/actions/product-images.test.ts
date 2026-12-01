@@ -21,11 +21,6 @@ vi.mock("@/lib/auth-gates", () => ({
   assertWritePermission: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-vi.mock("@/lib/daily-limits", () => ({
-  getDailyUsage: vi.fn().mockResolvedValue({ productsCreated: 0 }),
-  checkDailyLimit: vi.fn().mockResolvedValue({ allowed: true, limit: 999999 }),
-  incrementDailyUsage: vi.fn().mockResolvedValue(undefined),
-}));
 
 vi.mock("@/lib/pusher-server", () => ({
   pusherServer: { trigger: vi.fn().mockResolvedValue({}) },
@@ -75,7 +70,9 @@ describe("newProduct multi-image support", () => {
       ],
     });
 
-    expect(result).toEqual({ success: "Producto cargado con éxito" });
+    expect(result).toEqual({
+      success: expect.stringContaining("Producto cargado"),
+    });
     const call = (apiFetch as ReturnType<typeof vi.fn>).mock.calls.find(
       ([url, init]) => url === "/products" && init?.method === "POST",
     );

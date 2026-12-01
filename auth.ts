@@ -1,59 +1,35 @@
 import NextAuth from "next-auth";
 import authConfig from "./auth.config";
-import { PrismaAdapter } from "@auth/prisma-adapter";
-import { db } from "@/lib/db";
-import { resolvePlanFromBusiness } from "@/lib/plan-resolver";
-import { getUserById, getUserByEmail } from "@/data/user";
-import { type ExtendedUser } from "@/types/next-auth";
-import { UserRole, BusinessStatus } from "@prisma/client";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { LoginSchema } from "@/schemas";
-import bcrypt from "bcryptjs";
+import type { UserRole } from "@/lib/roles";
+import type { ExtendedUser } from "@/types/next-auth";
+import {
+  identityByEmail,
+  identityToSessionUser,
+  loginWithApi,
+} from "@/lib/api/auth-server";
+
+type SessionUser = ReturnType<typeof identityToSessionUser>;
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: {
     signIn: "/auth/login",
     error: "/auth/error",
   },
-  events: {
-    async linkAccount({ user }) {
-      await db.user.update({
-        where: { id: user.id },
-        data: { 
-          emailVerified: new Date(),
-          image: user.image 
-        },
-      });
-    },
-  },
   callbacks: {
-    // async signIn({ user }) {
-    //   if (user.id) {
-    //     const existingUser = await getUserById(user.id);
-    //     if (!existingUser || !existingUser.emailVerified) {
-    //       return false;
-    //     }
-    //   }
-    //   return true;
-    // },
-    async signIn({ user, account, profile }) {
-      if (account?.provider === "google" && user.email) {
-        const existingUser = await getUserByEmail(user.email);
-        const imageUrl = user.image || (profile as Record<string, unknown>)?.picture as string | undefined;
-        if (existingUser && imageUrl && existingUser.image !== imageUrl) {
-          await db.user.update({
-            where: { id: existingUser.id },
-            data: { image: imageUrl }
-          });
-        }
+    async signIn({ user, account }) {
+      if (account?.provider === "credentials") return true;
+      if (!user.email) return false;
+
+      try {
+        const identity = await identityByEmail(user.email, { force: true });
+        Object.assign(user, identityToSessionUser(identity));
+        return true;
+      } catch (error) {
+        console.error("OAuth sign-in rejected by API:", error);
+        return false;
       }
-      
-      if (account?.provider !== "credentials") return true;
-      if (account.provider === "credentials" && user.id) {
-        const existingUser = await getUserById(user.id);
-        if (!existingUser?.emailVerified) return true;
-      }
-      return true;
     },
     async session({ token, session }) {
       if (token.sub && session.user) {
@@ -71,65 +47,58 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return session;
     },
-    async jwt({ token }) {
-      if (!token.sub) return token;
-      const existingUser = await getUserById(token.sub);
-      if (!existingUser) return token;
-      token.role = existingUser.role;
-      token.businessId = existingUser.businessId;
-      token.businessName = existingUser.business?.name || null;
-      token.businessSlug = existingUser.business?.slug || null;
-      token.image = existingUser.image;
-      if (existingUser.business) {
-        const resolved = resolvePlanFromBusiness(existingUser.business);
+    async jwt({ token, user }) {
+      if (user) {
+        const mapped = user as Partial<SessionUser> & { id?: string };
+        if (mapped.id) token.sub = mapped.id;
+        token.email = mapped.email;
+        token.name = mapped.name;
+        token.image = mapped.image;
+        token.role = mapped.role as UserRole | undefined;
+        token.businessId = mapped.businessId;
+        token.businessName = mapped.businessName;
+        token.businessSlug = mapped.businessSlug;
+        token.business = mapped.business as ExtendedUser["business"];
+        return token;
+      }
 
-        token.business = {
-          name: existingUser.business.name,
-          slug: existingUser.business.slug,
-          accountStatus: existingUser.business.accountStatus as BusinessStatus,
-          features: resolved || {
-            plan: "BASIC",
-            hasAfipBilling: false,
-            hasPublicCatalog: false,
-            hasClientLedger: false,
-            hasMultiCashbox: false,
-            hasSupplierFilter: false,
-            hasBudget: false,
-            hasNegativeStock: false,
-            maxUsers: 1,
-            maxProducts: 100,
-            maxCashboxes: 1,
-            maxClients: 50,
-            dailySalesLimit: 999999,
-            dailyProductsLimit: 999999,
-            dailyClientsLimit: 999999,
-          },
-        };
-      } else {
-        token.business = null;
+      if (!token.email) return token;
+      try {
+        const identity = await identityByEmail(token.email);
+        const mapped = identityToSessionUser(identity);
+        token.sub = mapped.id;
+        token.name = mapped.name;
+        token.image = mapped.image;
+        token.role = mapped.role as UserRole;
+        token.businessId = mapped.businessId;
+        token.businessName = mapped.businessName;
+        token.businessSlug = mapped.businessSlug;
+        token.business = mapped.business as ExtendedUser["business"];
+      } catch (error) {
+        console.error("Unable to refresh API identity in JWT:", error);
       }
       return token;
     },
   },
-  adapter: PrismaAdapter(db),
   session: { strategy: "jwt" },
   ...authConfig,
   providers: [
     ...authConfig.providers,
     CredentialsProvider({
       async authorize(credentials) {
-        const validateFields = LoginSchema.safeParse(credentials);
-        if (validateFields.success) {
-          const { email, password } = validateFields.data;
-          const user = await getUserByEmail(email);
-          if (!user || !user.password) return null;
+        const parsed = LoginSchema.safeParse(credentials);
+        if (!parsed.success) return null;
 
-          const passwordsMatch = await bcrypt.compare(password, user.password);
-          if (passwordsMatch) {
-            return user;
-          }
+        try {
+          const identity = await loginWithApi(
+            parsed.data.email,
+            parsed.data.password,
+          );
+          return identityToSessionUser(identity);
+        } catch (error) {
+          console.error("API credentials login failed:", error);
+          return null;
         }
-        return null;
       },
     }),
   ],

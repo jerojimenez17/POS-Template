@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getProductsBySearch } from "@/actions/stock";
-import { ProductPrismaAdapter } from "@/models/ProductPrismaAdapter";
+import { ProductAdapter } from "@/models/ProductAdapter";
 import Product from "@/models/Product";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +78,7 @@ const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
     setLoading(true);
     try {
       const results = await getProductsBySearch(query);
-      setSuggestions(results.map(ProductPrismaAdapter.toDomain));
+      setSuggestions(results.map(ProductAdapter.toDomain));
       setIsOpen(true);
     } catch {
       setSuggestions([]);

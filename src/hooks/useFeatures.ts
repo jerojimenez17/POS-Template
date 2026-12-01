@@ -1,5 +1,4 @@
 import { useSession } from "next-auth/react";
-import { BusinessStatus } from "@prisma/client";
 import type { ResolvedFeatures } from "@/types/plan";
 
 /**
@@ -19,7 +18,7 @@ export const useFeatures = () => {
   const features = business?.features as ResolvedFeatures | null;
 
   const plan = features?.plan ?? (isSuperAdmin ? "ENTERPRISE" : "BASIC");
-  const isDelinquent = business?.accountStatus === BusinessStatus.MOROSO;
+  const isDelinquent = business?.accountStatus === "MOROSO";
 
   const hasFeature = (featureName: string): boolean => {
     // SUPER_ADMIN always has access to every feature

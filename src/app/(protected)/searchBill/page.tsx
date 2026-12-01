@@ -7,7 +7,7 @@ import { getSalesAction } from "@/actions/sales/get-sales";
 import { SalesQuerySchema, type SalesQueryInput } from "@/schemas/sales-query";
 import SearchBillHeader from "@/components/Billing/SearchBillHeader";
 import { getBusinessPrintSettingsAction } from "@/actions/business-print-settings";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 
 export const dynamic = 'force-dynamic';
 

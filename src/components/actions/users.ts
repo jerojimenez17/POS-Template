@@ -1,7 +1,7 @@
 "use server";
 
 import * as z from "zod";
-import type { UserRole } from "@prisma/client";
+import type { UserRole } from "@/lib/roles";
 import { auth } from "../../../auth";
 import { BusinessUserSchema } from "@/schemas";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
@@ -66,10 +66,10 @@ export const createBusinessUser = async (
     return { error: "No autorizado" };
   }
   const validateFields = BusinessUserSchema.safeParse(values);
-  if (!validateFields.success) return { error: "Datos inválidos" };
+  if (!validateFields.success) return { error: "Datos invÃ¡lidos" };
 
   const { name, email, password, role, cashboxId } = validateFields.data;
-  if (!password) return { error: "La contraseña es obligatoria" };
+  if (!password) return { error: "La contraseÃ±a es obligatoria" };
 
   try {
     const user = await apiFetch<ApiUser>("/users", {
@@ -83,7 +83,7 @@ export const createBusinessUser = async (
       });
     }
     return {
-      success: "Vendedor creado con éxito!",
+      success: "Vendedor creado con Ã©xito!",
       data: mapUser({ ...user, cashbox_id: cashboxId || null }),
     };
   } catch (error) {
@@ -104,7 +104,7 @@ export const updateBusinessUser = async (
     return { error: "No autorizado" };
   }
   const validateFields = BusinessUserSchema.safeParse(values);
-  if (!validateFields.success) return { error: "Datos inválidos" };
+  if (!validateFields.success) return { error: "Datos invÃ¡lidos" };
 
   const { name, email, password, role, cashboxId } = validateFields.data;
 

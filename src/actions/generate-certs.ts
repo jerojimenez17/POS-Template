@@ -1,6 +1,6 @@
 "use server";
 
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 

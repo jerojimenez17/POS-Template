@@ -1,4 +1,4 @@
-import { OrderUpdateType } from "@prisma/client"
+import type { OrderUpdateType } from "@prisma/client"
 import { OrderSnapshot } from "./OrderSnapshot"
 import { OrderUpdateChanges } from "./OrderUpdateChanges"
 

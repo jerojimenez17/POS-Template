@@ -54,7 +54,7 @@ import { getBrands } from "@/actions/brands";
 import { getSubcategories } from "@/actions/subcategories";
 import { getSuppliers, updateProduct } from "@/actions/stock";
 
-import {
+import type {
   Product,
   Supplier,
   Brand,

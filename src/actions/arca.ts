@@ -1,6 +1,6 @@
 "use server";
 
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { auth } from "../../auth";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { revalidateTag } from "next/cache";

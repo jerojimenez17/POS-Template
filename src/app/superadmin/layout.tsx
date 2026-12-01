@@ -1,6 +1,6 @@
 
 import Link from "next/link";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { redirect } from "next/navigation";
 import { auth } from "../../../auth";
 

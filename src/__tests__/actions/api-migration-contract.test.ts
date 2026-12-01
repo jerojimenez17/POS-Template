@@ -43,11 +43,6 @@ vi.mock("@/lib/pusher-server", () => ({
   pusherServer: { trigger: vi.fn().mockResolvedValue({}) },
 }));
 
-vi.mock("@/lib/daily-limits", () => ({
-  getDailyUsage: vi.fn().mockResolvedValue({ productsCreated: 0 }),
-  checkDailyLimit: vi.fn().mockResolvedValue({ allowed: true, limit: 999999 }),
-  incrementDailyUsage: vi.fn().mockResolvedValue(undefined),
-}));
 
 const saleItem = {
   id: "item-1",
@@ -187,7 +182,7 @@ describe("frontend API migration contracts", () => {
 
     const result = await processReturnAction({
       orderId: "sale-1",
-      reason: "Devolución",
+      reason: "DevoluciÃ³n",
       items: [{ productId: "product-1", quantity: 1, refundAmount: 100 }],
     });
 
@@ -204,7 +199,7 @@ describe("frontend API migration contracts", () => {
               refund_amount: 100,
             },
           ],
-          reason: "Devolución",
+          reason: "DevoluciÃ³n",
         },
       }),
     );
@@ -246,7 +241,7 @@ describe("frontend API migration contracts", () => {
     (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       order_id: "sale-1",
       sale_return_id: "return-1",
-      bill_type: "Nota de Crédito B",
+      bill_type: "Nota de CrÃ©dito B",
       afip_voucher_type: 8,
       cae: "12345678901234",
       voucher_number: 3,

@@ -1,7 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Prisma } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
-import { 
+import {
   ArrowLeft,
   BookOpen,
   User,
@@ -27,9 +26,9 @@ import {
   CheckCircle,
   Phone,
   Mail,
-  MapPin
+  MapPin,
 } from "lucide-react";
-import { db } from "@/lib/db";
+import { apiFetch } from "@/lib/api/client";
 import AddPaymentForm from "./AddPaymentForm";
 import CancelOrderButton from "./CancelOrderButton";
 import EditableOrderDetailWrapper from "./EditableOrderDetailWrapper";
@@ -39,68 +38,68 @@ import { PaymentVoucherRowActionClient } from "@/components/account-ledger/Payme
 import { PaymentVoucherClientEditDialog, type ClientFiscalData } from "@/components/account-ledger/PaymentVoucherClientEditDialog";
 import { toWholePesos } from "@/lib/money";
 
-const orderDetailSelect = {
-  id: true,
-  date: true,
-  total: true,
-  discountPercentage: true,
-  discountAmount: true,
-  seller: true,
-  paymentMethod: true,
-  clientIvaCondition: true,
-  clientDocumentType: true,
-  clientDocumentNumber: true,
-  status: true,
-  paidStatus: true,
-  clientId: true,
-  notes: true,
-  client: {
-    select: {
-      id: true,
-      name: true,
-      cellPhone: true,
-      email: true,
-      address: true,
-      cuit: true,
-      ivaCondition: true,
-      fiscalDocumentType: true,
-      fiscalDocumentNumber: true,
-    },
-  },
-  items: {
-    select: {
-      id: true,
-      productId: true,
-      description: true,
-      code: true,
-      price: true,
-      quantity: true,
-      subTotal: true,
-      addedAt: true,
-    },
-  },
-  cashMovements: {
-    orderBy: { date: "desc" as const },
-    select: {
-      id: true,
-      date: true,
-      total: true,
-      paidMethod: true,
-      paymentVoucher: {
-        select: {
-          status: true,
-          attempts: {
-            where: { status: "FAILED" },
-            orderBy: { attemptNumber: "desc" as const },
-            take: 1,
-            select: { billType: true },
-          },
-        },
-      },
-    },
-  },
-} satisfies Prisma.OrderSelect;
+type ApiClient = {
+  id: string;
+  name: string;
+  cell_phone: string | null;
+  email: string | null;
+  address: string | null;
+  cuit: string | null;
+  iva_condition: string | null;
+  fiscal_document_type: string | null;
+  fiscal_document_number: string | null;
+  balance: string;
+};
 
+type ApiPayment = {
+  movement_id: string;
+  payment_voucher_id: string | null;
+  voucher_status: string | null;
+  amount: string;
+  payment_method: string | null;
+  bill_type: string | null;
+  failed_bill_type: string | null;
+  date: string;
+};
+
+type ApiOrder = {
+  id: string;
+  date: string;
+  total: string;
+  discount_percentage: string;
+  discount_amount: string;
+  seller: string | null;
+  payment_method: string | null;
+  status: string;
+  paid_status: string;
+  client_id: string | null;
+  notes: string | null;
+  client: ApiClient | null;
+  items: Array<{
+    id: string;
+    product_id: string | null;
+    code: string | null;
+    description: string | null;
+    price: string;
+    quantity: string;
+    sub_total: string;
+    added_at: string;
+  }>;
+  payments: ApiPayment[];
+};
+
+type ApiBusiness = {
+  pto_venta: number[];
+};
+
+type VoucherStatus =
+  | "NOT_REQUIRED"
+  | "MISSING"
+  | "FAILED"
+  | "PENDING"
+  | "ISSUING"
+  | "AUTHORIZED"
+  | "UNKNOWN";
 function formatPesos(pesos: number): string {
   return pesos.toLocaleString("es-AR", {
     minimumFractionDigits: 0,
@@ -123,16 +122,72 @@ export default async function AccountLedgerDetailPage({
   }
   const businessId = session.user.businessId;
 
-  const [order, business] = await Promise.all([
-    db.order.findUnique({
-      where: { id, businessId },
-      select: orderDetailSelect,
-    }),
-    db.business.findUnique({
-      where: { id: businessId },
-      select: { ptoVenta: true },
-    }),
+  const [apiOrder, business] = await Promise.all([
+    apiFetch<ApiOrder>(`/unpaid-orders/${encodeURIComponent(id)}`).catch(
+      () => null,
+    ),
+    apiFetch<ApiBusiness>("/businesses/me").catch(() => null),
   ]);
+
+  const order = apiOrder
+    ? {
+        id: apiOrder.id,
+        date: new Date(apiOrder.date),
+        total: Number(apiOrder.total),
+        discountPercentage: Number(apiOrder.discount_percentage),
+        discountAmount: Number(apiOrder.discount_amount),
+        seller: apiOrder.seller,
+        paymentMethod: apiOrder.payment_method,
+        status: apiOrder.status,
+        paidStatus: apiOrder.paid_status,
+        clientId: apiOrder.client_id,
+        notes: apiOrder.notes,
+        clientIvaCondition: apiOrder.client?.iva_condition ?? null,
+        clientDocumentType: apiOrder.client?.fiscal_document_type ?? null,
+        clientDocumentNumber: apiOrder.client?.fiscal_document_number ?? null,
+        client: apiOrder.client
+          ? {
+              id: apiOrder.client.id,
+              name: apiOrder.client.name,
+              cellPhone: apiOrder.client.cell_phone,
+              email: apiOrder.client.email,
+              address: apiOrder.client.address,
+              cuit: apiOrder.client.cuit,
+              ivaCondition: apiOrder.client.iva_condition,
+              fiscalDocumentType: apiOrder.client.fiscal_document_type,
+              fiscalDocumentNumber: apiOrder.client.fiscal_document_number,
+            }
+          : null,
+        items: apiOrder.items.map((item) => ({
+          id: item.id,
+          productId: item.product_id,
+          description: item.description,
+          code: item.code,
+          price: Number(item.price),
+          quantity: Number(item.quantity),
+          subTotal: Number(item.sub_total),
+          addedAt: new Date(item.added_at),
+        })),
+        cashMovements: apiOrder.payments.map((payment) => ({
+          id: payment.movement_id,
+          date: new Date(payment.date),
+          total: Number(payment.amount),
+          paidMethod: payment.payment_method,
+          paymentVoucher: payment.payment_voucher_id
+            ? {
+                status: (payment.voucher_status ?? "MISSING") as VoucherStatus,
+                attempts: payment.failed_bill_type
+                  ? [
+                      {
+                        billType: payment.failed_bill_type,
+                      },
+                    ]
+                  : [],
+              }
+            : null,
+        })),
+      }
+    : null;
 
   if (!order) {
     return (
@@ -154,7 +209,7 @@ export default async function AccountLedgerDetailPage({
     );
   }
 
-  const configuredPtoVentas = (business?.ptoVenta ?? []).filter((value) => Number.isSafeInteger(value) && value > 0);
+  const configuredPtoVentas = (business?.pto_venta ?? []).filter((value) => Number.isSafeInteger(value) && value > 0);
   const clientFiscalData: ClientFiscalData | null = order.client ? {
     id: order.client.id,
     name: order.client.name ?? "",
@@ -308,7 +363,7 @@ export default async function AccountLedgerDetailPage({
                   <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
                     <Phone className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase font-medium">Teléfono</p>
+                      <p className="text-xs text-muted-foreground uppercase font-medium">TelÃ©fono</p>
                       <p className="font-medium">{order.client.cellPhone}</p>
                     </div>
                   </div>
@@ -326,7 +381,7 @@ export default async function AccountLedgerDetailPage({
                   <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
                     <MapPin className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase font-medium">Dirección</p>
+                      <p className="text-xs text-muted-foreground uppercase font-medium">DirecciÃ³n</p>
                       <p className="font-medium">{order.client.address}</p>
                     </div>
                   </div>
@@ -352,7 +407,7 @@ export default async function AccountLedgerDetailPage({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Descripción</TableHead>
+                        <TableHead>DescripciÃ³n</TableHead>
                         <TableHead className="text-center">Cantidad</TableHead>
                         <TableHead className="text-right">P. Unitario</TableHead>
                         <TableHead className="text-right">Subtotal</TableHead>
@@ -472,7 +527,7 @@ export default async function AccountLedgerDetailPage({
 
             {!balanceIsValid && (
               <p role="alert" className="text-sm text-destructive">
-                El saldo de esta cuenta contiene importes inválidos. Solicite que revisen y corrijan los datos del libro antes de registrar un pago.
+                El saldo de esta cuenta contiene importes invÃ¡lidos. Solicite que revisen y corrijan los datos del libro antes de registrar un pago.
               </p>
             )}
 

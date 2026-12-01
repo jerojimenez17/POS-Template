@@ -26,7 +26,33 @@ type ApiEntitlements = {
   source: string;
 };
 
+type ApiDailyUsage = {
+  sales_count: number;
+  products_created: number;
+  clients_created: number;
+};
+
+export interface DailyUsage {
+  salesCount: number;
+  productsCreated: number;
+  clientsCreated: number;
+}
+
 const UNLIMITED_DAILY_LIMIT = 999999;
+
+export async function getDailyUsageAction(): Promise<DailyUsage> {
+  try {
+    const usage = await apiFetch<ApiDailyUsage>("/businesses/me/daily-usage");
+    return {
+      salesCount: usage.sales_count,
+      productsCreated: usage.products_created,
+      clientsCreated: usage.clients_created,
+    };
+  } catch (error) {
+    console.error("Error loading daily usage:", error);
+    return { salesCount: 0, productsCreated: 0, clientsCreated: 0 };
+  }
+}
 
 function dailyLimit(limits: Record<string, unknown>, key: string): number {
   const value = limits[key];

@@ -4,18 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  orderFindUnique: vi.fn(),
-  businessFindUnique: vi.fn(),
+  apiFetch: vi.fn(),
   addPaymentForm: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    order: { findUnique: mocks.orderFindUnique },
-    business: { findUnique: mocks.businessFindUnique },
-  },
-}));
+vi.mock("@/lib/api/client", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => { throw new Error(`redirect:${path}`); },
 }));
@@ -109,10 +103,43 @@ const baseOrder = {
   notes: null,
 };
 
+function toApiOrder(order: Record<string, unknown>) {
+  const payments = (order.cashMovements as Array<Record<string, unknown>> | undefined) ?? [];
+  return {
+    id: order.id,
+    date: (order.date as Date).toISOString(),
+    total: String(order.total),
+    discount_percentage: String(order.discountPercentage ?? 0),
+    discount_amount: String(order.discountAmount ?? 0),
+    seller: order.seller ?? null,
+    payment_method: order.paymentMethod ?? null,
+    status: order.status,
+    paid_status: order.paidStatus,
+    client_id: order.clientId ?? null,
+    notes: order.notes ?? null,
+    client: null,
+    items: [],
+    payments: payments.map((payment) => ({
+      movement_id: payment.id,
+      payment_voucher_id: null,
+      voucher_status: null,
+      amount: String(payment.total),
+      payment_method: payment.paidMethod ?? null,
+      bill_type: null,
+      failed_bill_type: null,
+      date: (payment.date as Date).toISOString(),
+    })),
+  };
+}
+
 async function renderDetail(orderOverrides: Record<string, unknown> = {}) {
   mocks.auth.mockResolvedValue({ user: { businessId: "tenant-legacy" } });
-  mocks.orderFindUnique.mockResolvedValue({ ...baseOrder, ...orderOverrides });
-  mocks.businessFindUnique.mockResolvedValue({ ptoVenta: [3] });
+  mocks.apiFetch.mockImplementation((path: string) => {
+    if (path.startsWith("/unpaid-orders/")) {
+      return Promise.resolve(toApiOrder({ ...baseOrder, ...orderOverrides }));
+    }
+    return Promise.resolve({ pto_venta: [3] });
+  });
 
   const page = await AccountLedgerDetailPage({
     params: Promise.resolve({ id: "order-legacy-123456" }),

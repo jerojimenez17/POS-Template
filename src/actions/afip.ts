@@ -1,7 +1,7 @@
 "use server";
 
 import { auth } from "@/auth";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
 import type { AuthorizedFiscalSnapshotV1 } from "@/services/afip/credit-note";
 

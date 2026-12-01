@@ -1,6 +1,5 @@
 import { auth } from "@/lib/auth";
 import { ok, fail, type ActionResult } from "@/lib/action-result";
-import { getCachedPlan } from "@/lib/plan-resolver";
 
 export interface AuthenticatedUserContext {
   id: string;
@@ -37,16 +36,14 @@ export const requireFeature = async (featureName: string, actor?: AuthenticatedU
   const userResult = await assertWritePermission(actor);
   if (!userResult.success) return userResult;
 
-  const { businessId } = userResult.data;
+  const { businessId, business } = userResult.data;
 
-  // Require valid businessId for plan validation
+  // Require valid businessId for feature validation
   if (!businessId) {
     return fail("Sesión inválida. Por favor, iniciá sesión nuevamente.", "UNAUTHENTICATED");
   }
 
-  const plan = await getCachedPlan(businessId);
-  const isEnabled = (plan as unknown as Record<string, unknown>)[featureName];
-
+  const isEnabled = business?.features?.[featureName];
   if (!isEnabled) {
     return fail("Esta función no está habilitada en tu plan actual.", "FORBIDDEN");
   }
@@ -66,15 +63,14 @@ export const assertLimit = async (limitName: string, value: number, actor?: Auth
   const userResult = await assertWritePermission(actor);
   if (!userResult.success) return userResult;
 
-  const { businessId } = userResult.data;
+  const { businessId, business } = userResult.data;
 
   // Require valid businessId for limit validation
   if (!businessId) {
     return fail("Sesión inválida. Por favor, iniciá sesión nuevamente.", "UNAUTHENTICATED");
   }
 
-  const plan = await getCachedPlan(businessId);
-  const limit = (plan as unknown as Record<string, unknown>)[limitName] as number | null | undefined;
+  const limit = business?.features?.[limitName] as number | null | undefined;
 
   if (limit !== null && limit !== undefined && value >= limit) {
     return fail(
