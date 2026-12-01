@@ -1,26 +1,14 @@
 "use server";
 
 import { auth } from "@/auth";
-import { db } from "@/lib/db";
+import { apiFetch } from "@/lib/api/client";
 
 export const getUniqueSellersAction = async (): Promise<string[]> => {
   const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return [];
+  if (!session?.user?.businessId) return [];
 
   try {
-    const sellers = await db.order.findMany({
-      where: {
-        businessId,
-        seller: { not: null, notIn: [""] },
-      },
-      select: {
-        seller: true,
-      },
-      distinct: ["seller"],
-    });
-
-    return sellers.flatMap(({ seller }) => (seller ? [seller] : []));
+    return await apiFetch<string[]>("/sales/sellers");
   } catch (error) {
     console.error("Error fetching unique sellers:", error);
     return [];
