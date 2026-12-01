@@ -1,23 +1,35 @@
 "use server";
 
-import { db } from "@/lib/db";
 import { auth } from "../../auth";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+
+type ApiBusiness = {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string | null;
+  account_status: string;
+  last_payment_date: string | null;
+  cuit: string | null;
+  razon_social: string | null;
+  inicio_actividades: string | null;
+  condicion_iva: string;
+  address: string | null;
+};
 
 export const getBusinessBySlug = async (slug: string) => {
   try {
-    console.log("slug", slug);
-    const business = await db.business.findUnique({
-      where: { slug: slug.toLowerCase() },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        logo: true,
-      },
-    });
-    return business;
+    const business = await apiFetch<ApiBusiness>(
+      `/public/businesses/${encodeURIComponent(slug)}/lookup`,
+    );
+    return {
+      id: business.id,
+      name: business.name,
+      slug: business.slug,
+      logo: business.logo,
+    };
   } catch (error) {
     console.error("Error fetching business by slug:", error);
     return null;
@@ -26,56 +38,47 @@ export const getBusinessBySlug = async (slug: string) => {
 
 export const getBusinessStatusAction = async () => {
   const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return null;
+  if (!session?.user?.businessId) return null;
 
   try {
-    const business = await db.business.findUnique({
-      where: { id: businessId },
-      select: {
-        accountStatus: true,
-        lastPaymentDate: true,
-      },
-    });
-
-    if (!business) return null;
-
+    const business = await apiFetch<ApiBusiness>("/businesses/me");
     const now = new Date();
     const dayOfMonth = now.getDate();
-    
-    // Logic: 
-    // - From 1st to 10th: show reminder if not paid this month
-    // - After 10th: if status is MOROSO or DESACTIVADO, block access.
-    
-    const isPaidThisMonth = business.lastPaymentDate && 
-      business.lastPaymentDate.getMonth() === now.getMonth() &&
-      business.lastPaymentDate.getFullYear() === now.getFullYear();
+    const lastPaymentDate = business.last_payment_date
+      ? new Date(business.last_payment_date)
+      : null;
+    const isPaidThisMonth =
+      lastPaymentDate !== null &&
+      lastPaymentDate.getMonth() === now.getMonth() &&
+      lastPaymentDate.getFullYear() === now.getFullYear();
 
-    let message = null;
+    let message: string | null = null;
     let shouldBlock = false;
     let type: "info" | "warning" | "error" = "info";
 
-    if (business.accountStatus === "DESACTIVADO") {
-      message = "Tu cuenta ha sido desactivada por falta de pago. Contacta al soporte.";
+    if (business.account_status === "DESACTIVADO") {
+      message =
+        "Tu cuenta ha sido desactivada por falta de pago. Contacta al soporte.";
       shouldBlock = true;
       type = "error";
     } else if (dayOfMonth > 10 && !isPaidThisMonth) {
-      if (business.accountStatus === "ACTIVO") {
-         // Auto-transition to MOROSO if past 10th and not paid? 
-         // For now, just rely on superadmin setting status, but let's check dayOfMonth
-         message = "Tu pago está vencido. Regulariza tu situación para evitar la desactivación.";
-         type = "warning";
+      if (business.account_status === "ACTIVO") {
+        message =
+          "Tu pago está vencido. Regulariza tu situación para evitar la desactivación.";
+        type = "warning";
       }
     } else if (dayOfMonth >= 1 && dayOfMonth <= 10 && !isPaidThisMonth) {
-      message = `Recuerda realizar el pago mensual antes del día 10. (Restan ${10 - dayOfMonth} días)`;
+      message = `Recuerda realizar el pago mensual antes del día 10. (Restan ${
+        10 - dayOfMonth
+      } días)`;
       type = "info";
     }
 
     return {
-      status: business.accountStatus,
+      status: business.account_status,
       message,
       shouldBlock,
-      type
+      type,
     };
   } catch (error) {
     console.error("Error checking business status:", error);
@@ -83,59 +86,64 @@ export const getBusinessStatusAction = async () => {
   }
 };
 
-export const updateBusinessStatusAction = async (businessId: string, status: "ACTIVO" | "MOROSO" | "DESACTIVADO") => {
+export const updateBusinessStatusAction = async (
+  businessId: string,
+  status: "ACTIVO" | "MOROSO" | "DESACTIVADO",
+) => {
   const session = await auth();
   if (session?.user?.role !== "SUPER_ADMIN") return { error: "No autorizado" };
 
   try {
-    await db.business.update({
-      where: { id: businessId },
-      data: { accountStatus: status },
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/status`, {
+      method: "PATCH",
+      json: { status },
     });
     revalidateTag(CACHE_TAGS.BUSINESS, "max");
     return { success: true };
-  } catch {
-    return { error: "Error al actualizar estado" };
+  } catch (error) {
+    console.error("Error updating business status:", error);
+    return { error: apiErrorMessage(error, "Error al actualizar estado") };
   }
 };
 
-export const registerPaymentAction = async (businessId: string) => {
+export const registerPaymentAction = async (
+  businessId: string,
+  amount?: number,
+) => {
   const session = await auth();
   if (session?.user?.role !== "SUPER_ADMIN") return { error: "No autorizado" };
+  if (!amount || amount <= 0) {
+    return { error: "El importe del pago es obligatorio" };
+  }
 
   try {
-    await db.business.update({
-      where: { id: businessId },
-      data: { 
-        lastPaymentDate: new Date(),
-        accountStatus: "ACTIVO"
-      },
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/payments`, {
+      method: "POST",
+      json: { amount },
     });
     revalidateTag(CACHE_TAGS.BUSINESS, "max");
     return { success: true };
-  } catch {
-    return { error: "Error al registrar pago" };
+  } catch (error) {
+    console.error("Error registering payment:", error);
+    return { error: apiErrorMessage(error, "Error al registrar pago") };
   }
 };
 
 export const getBusinessBillingInfoAction = async () => {
   const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return null;
+  if (!session?.user?.businessId) return null;
 
   try {
-    const business = await db.business.findUnique({
-      where: { id: businessId },
-      select: {
-        cuit: true,
-        razonSocial: true,
-        inicioActividades: true,
-        condicionIva: true,
-        address: true,
-      },
-    });
-
-    return business;
+    const business = await apiFetch<ApiBusiness>("/businesses/me");
+    return {
+      cuit: business.cuit,
+      razonSocial: business.razon_social,
+      inicioActividades: business.inicio_actividades
+        ? new Date(business.inicio_actividades)
+        : null,
+      condicionIva: business.condicion_iva,
+      address: business.address,
+    };
   } catch (error) {
     console.error("Error fetching business billing info:", error);
     return null;

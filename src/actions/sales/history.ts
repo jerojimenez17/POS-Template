@@ -1,13 +1,12 @@
-import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { apiFetch } from "@/lib/api/client";
 import type BillState from "@/models/BillState";
-import { StockActivityItem } from "@/components/StockActivityModal";
 import { fail, type ActionResult } from "@/lib/action-result";
-import { PAGINATION } from "@/lib/pagination";
-import { Prisma, UserRole } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { parseCAE } from "@/lib/cae";
 import { normalizeHistoricalDocumentType } from "@/lib/print/receipt-data";
-import { SalesQuerySchema, type SalesQueryInput } from "@/schemas/sales-query";
+import type { SalesQueryInput } from "@/schemas/sales-query";
+import { mapApiSaleToBillState, type ApiSale } from "@/lib/sales/map-api-sale";
 import { getRecoveredSalesBillType } from "@/services/sales-document-classification";
 import { CREDIT_NOTE_NON_ACTIONABLE_MESSAGE, getFiscalDiagnosticLogFields, normalizeAuthorizedFiscalSnapshot, normalizeSaleFiscalMetadata, type SaleFiscalContext, type SaleFiscalDiagnostic, type SaleFiscalRecovery } from "@/services/afip/credit-note";
 
@@ -206,18 +205,6 @@ function logFiscalDiagnostic(
   });
 }
 
-interface ReportOrder {
-  total: number;
-  discountAmount: number;
-  paymentMethod: string | null;
-  paymentMethod2: string | null;
-  totalMethod2: number | null;
-}
-
-interface ReportReturn {
-  total: number;
-}
-
 interface DailyReportData {
   totalSales: number;
   totalDiscounts: number;
@@ -227,27 +214,61 @@ interface DailyReportData {
   returnCount: number;
   paymentMethods: Record<string, number>;
   stockMovementCount: number;
-  stockActivity: { outs: StockActivityItem[]; ins: StockActivityItem[] };
+  stockActivity: {
+    outs: Array<{ productId: string; code: string; description: string; quantity: number }>;
+    ins: Array<{ productId: string; code: string; description: string; quantity: number }>;
+  };
 }
 
-type ReportPhase = "orders" | "returns" | "stockMovements";
+type ApiReportTotals = {
+  order_count: number;
+  return_count: number;
+  total_sales: string;
+  total_discounts: string;
+  total_returns: string;
+  net_total: string;
+  payment_methods: Record<string, string>;
+  stock_movement_count: number;
+  stock_activity: {
+    outs: Array<{ product_id: string; code: string | null; description: string | null; quantity: string }>;
+    ins: Array<{ product_id: string; code: string | null; description: string | null; quantity: string }>;
+  };
+};
 
-function safeReportErrorDetails(error: unknown): { name: string; code?: string } {
-  if (error instanceof Error) {
-    const code = "code" in error && typeof error.code === "string" ? error.code : undefined;
-    return { name: error.name || "Error", code };
-  }
-
-  return { name: "UnknownError" };
+function localDateString(value: Date): string {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-async function readReportPhase<T>(phase: ReportPhase, read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
-    console.error("Daily report query failed", { phase, ...safeReportErrorDetails(error) });
-    throw error;
-  }
+function mapReportTotals(report: ApiReportTotals): DailyReportData {
+  return {
+    totalSales: Number(report.total_sales),
+    totalDiscounts: Number(report.total_discounts),
+    totalReturns: Number(report.total_returns),
+    netTotal: Number(report.net_total),
+    orderCount: report.order_count,
+    returnCount: report.return_count,
+    paymentMethods: Object.fromEntries(
+      Object.entries(report.payment_methods).map(([key, value]) => [key, Number(value)]),
+    ),
+    stockMovementCount: report.stock_movement_count,
+    stockActivity: {
+      outs: report.stock_activity.outs.map((item) => ({
+        productId: item.product_id,
+        code: item.code || "",
+        description: item.description || "Producto eliminado",
+        quantity: Number(item.quantity),
+      })),
+      ins: report.stock_activity.ins.map((item) => ({
+        productId: item.product_id,
+        code: item.code || "",
+        description: item.description || "Producto eliminado",
+        quantity: Number(item.quantity),
+      })),
+    },
+  };
 }
 
 export const getDailyReportAction = async (
@@ -256,92 +277,24 @@ export const getDailyReportAction = async (
 ): Promise<ActionResult<DailyReportData>> => {
   const session = await auth();
   if (!session) return fail("No autorizado", "UNAUTHENTICATED");
-
-  const businessId = session?.user?.businessId;
-  if (!businessId) return fail("Tu sesión no tiene un negocio asignado", "FORBIDDEN");
-
-  const start = new Date(startDate);
-  start.setHours(0, 0, 0, 0);
-  const end = endDate ? new Date(endDate) : new Date(startDate);
-  end.setHours(23, 59, 59, 999);
+  if (!session.user.businessId) {
+    return fail("Tu sesi?n no tiene un negocio asignado", "FORBIDDEN");
+  }
 
   try {
-    const [orders, returns, stockMovements] = await Promise.all([
-      readReportPhase("orders", () => db.order.findMany({
-        where: { businessId, date: { gte: start, lte: end }, paidStatus: "pago" },
-        include: { items: true },
-      })),
-       readReportPhase("returns", () => db.saleReturn.findMany({
-         where: {
-           businessId,
-           date: { gte: start, lte: end },
-           NOT: { status: "REJECTED" },
-           OR: [
-             { kind: "MANUAL_RETURN", status: { in: ["PENDING", "AUTHORIZED"] } },
-             { kind: "CREDIT_NOTE", status: "AUTHORIZED" },
-           ],
-          },
-          include: { items: true },
-        })),
-      readReportPhase("stockMovements", () => db.stockMovement.findMany({
-        where: { businessId, date: { gte: start, lte: end } },
-        include: { product: true },
-      })),
-    ]);
-
-    const totalSales = orders.reduce((acc: number, o: ReportOrder) => acc + o.total, 0);
-    const totalDiscounts = orders.reduce((acc: number, o: ReportOrder) => acc + o.discountAmount, 0);
-    const totalReturns = returns.reduce((acc: number, r: ReportReturn) => acc + r.total, 0);
-
-    const paymentMethods: Record<string, number> = {};
-    orders.forEach((o: ReportOrder) => {
-      if (o.paymentMethod) {
-        const amount1 = o.total - (o.totalMethod2 || 0);
-        paymentMethods[o.paymentMethod] = (paymentMethods[o.paymentMethod] || 0) + amount1;
-      }
-      if (o.paymentMethod2 && (o.totalMethod2 || 0) > 0) {
-        paymentMethods[o.paymentMethod2] = (paymentMethods[o.paymentMethod2] || 0) + (o.totalMethod2 || 0);
-      }
+    const start = new Date(startDate);
+    const end = endDate ? new Date(endDate) : new Date(startDate);
+    const sameDay = localDateString(start) === localDateString(end);
+    const path = sameDay
+      ? `/reports/daily?date=${localDateString(start)}`
+      : `/reports/period?from=${localDateString(start)}&to=${localDateString(end)}`;
+    const report = await apiFetch<ApiReportTotals>(path);
+    return { success: true, data: mapReportTotals(report) };
+  } catch (error) {
+    console.error("Daily report query failed", {
+      phase: "api",
+      name: error instanceof Error ? error.name : "UnknownError",
     });
-
-    const outsMap = new Map<string, StockActivityItem>();
-    const insMap = new Map<string, StockActivityItem>();
-
-    stockMovements.forEach(sm => {
-      if (sm.quantity === 0) return;
-      const isOut = sm.quantity < 0;
-      const absQty = Math.abs(sm.quantity);
-
-      const targetMap = isOut ? outsMap : insMap;
-      const existing = targetMap.get(sm.productId) || {
-        productId: sm.productId,
-        code: sm.product?.code || "",
-        description: sm.product?.description || "Producto eliminado",
-        quantity: 0
-      };
-
-      existing.quantity += absQty;
-      targetMap.set(sm.productId, existing);
-    });
-
-    const outs = Array.from(outsMap.values()).sort((a, b) => b.quantity - a.quantity);
-    const ins = Array.from(insMap.values()).sort((a, b) => b.quantity - a.quantity);
-
-    return {
-      success: true,
-      data: {
-        totalSales,
-        totalDiscounts,
-        totalReturns,
-        netTotal: totalSales - totalReturns,
-        orderCount: orders.length,
-        returnCount: returns.length,
-        paymentMethods,
-        stockMovementCount: stockMovements.length,
-        stockActivity: { outs, ins },
-      }
-    };
-  } catch {
     return fail("Error al generar el reporte");
   }
 };
@@ -352,115 +305,28 @@ export interface GetSalesResult {
   error?: string;
 }
 
-function calendarStart(value: string): Date {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function buildSalesWhere(params: SalesQueryInput, businessId: string): Prisma.OrderWhereInput {
-  const where: Prisma.OrderWhereInput = { businessId, paidStatus: "pago" };
-
-  if (params.from || params.to) {
-    const date: Prisma.DateTimeFilter = {};
-    if (params.from) date.gte = calendarStart(params.from);
-    if (params.to) {
-      const exclusiveEnd = calendarStart(params.to);
-      exclusiveEnd.setDate(exclusiveEnd.getDate() + 1);
-      date.lt = exclusiveEnd;
-    }
-    where.date = date;
-  }
-
-  if (params.seller) where.seller = params.seller;
-  if (params.documentTypes?.length) where.clientDocumentType = { in: params.documentTypes };
-  if (params.paymentMethods?.length) {
-    where.OR = [
-      { paymentMethod: { in: params.paymentMethods } },
-      { paymentMethod2: { in: params.paymentMethods } },
-    ];
-  }
-
-  return where;
-}
-
 export const getSalesAction = async (params?: SalesQueryInput): Promise<GetSalesResult> => {
-  const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return { sales: [], nextCursor: null };
-
-  const isBusinessWideRole = session.user.role === UserRole.ADMIN || session.user.role === UserRole.SUPER_ADMIN;
-  const sellerScope = session.user.email?.trim();
-  if (!isBusinessWideRole && !sellerScope) return { sales: [], nextCursor: null };
-
-  const parsedParams = SalesQuerySchema.safeParse(params ?? {});
-  if (!parsedParams.success) {
-    return { sales: [], nextCursor: null, error: "Filtros de ventas inválidos" };
-  }
-
-  try {
-    const query = parsedParams.data;
-    const take = query.take ?? PAGINATION.SALES_MAX;
-    const orders = await db.order.findMany({
-      where: buildSalesWhere(
-        isBusinessWideRole ? query : { ...query, seller: sellerScope },
-        businessId,
-      ),
-      include: {
-        items: true,
-        client: true,
-      },
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-      take: take + 1,
-      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-    });
-
-    const hasMore = orders.length > take;
-    const results = hasMore ? orders.slice(0, take) : orders;
-    const nextCursor = hasMore ? results[results.length - 1].id : null;
-
-    const parsedSales = results.map(mapOrderToBillState);
-
-    return { sales: parsedSales, nextCursor };
-  } catch (error) {
-    console.error("Sales query failed", {
-      phase: "orders",
-      ...safeReportErrorDetails(error),
-    });
-    return { sales: [], nextCursor: null, error: "No se pudieron cargar las ventas" };
-  }
+  const { getSalesAction: getSalesPageAction } = await import("./get-sales");
+  return getSalesPageAction({
+    cursor: params?.cursor,
+    take: params?.take,
+    filters: {
+      documentTypes: (params?.documentTypes ?? []) as ("FACTURA" | "FACTURA_C" | "REMITO")[],
+      paymentMethods: params?.paymentMethods ?? [],
+      startDate: params?.from,
+      endDate: params?.to,
+      seller: params?.seller,
+    },
+  });
 };
 
 export const getSaleByIdAction = async (id: string): Promise<BillState | null> => {
   const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return null;
+  if (!session?.user?.businessId) return null;
 
   try {
-    const [order, lastUpdate] = await Promise.all([
-      db.order.findUnique({
-        where: { id, businessId },
-        include: {
-          items: true,
-          client: true,
-          returns: true,
-        },
-      }),
-      db.orderUpdate.findFirst({
-        where: { orderId: id },
-        orderBy: { version: "desc" },
-      }),
-    ]);
-    if (!order) return null;
-
-    const result = mapOrderToBillState(order);
-
-    // Resolve billType from last history entry (Order model doesn't store it)
-    if (lastUpdate?.changes) {
-      const changes = lastUpdate.changes as Record<string, unknown>;
-      result.billType = result.billType ?? (changes.billTypeTo as string);
-    }
-
-    return result;
+    const sale = await apiFetch<ApiSale>(`/sales/${encodeURIComponent(id)}`);
+    return mapApiSaleToBillState(sale);
   } catch (error) {
     console.error("Error fetching sale:", error);
     return null;
@@ -469,30 +335,28 @@ export const getSaleByIdAction = async (id: string): Promise<BillState | null> =
 
 export const getUniqueSellersAction = async (): Promise<string[]> => {
   const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return [];
-
-  const isBusinessWideRole = session.user.role === UserRole.ADMIN || session.user.role === UserRole.SUPER_ADMIN;
-  const sellerEmail = session.user.email?.trim();
-  if (!isBusinessWideRole) return sellerEmail ? [sellerEmail] : [];
+  if (!session?.user?.businessId) return [];
 
   try {
-    const sellers = await db.order.findMany({
-      where: {
-        businessId,
-        seller: { not: null, notIn: [""] }
-      },
-      select: {
-        seller: true,
-      },
-      distinct: ['seller'],
-    });
-
-    return sellers.map(s => s.seller as string);
+    return await apiFetch<string[]>("/sales/sellers");
   } catch (error) {
     console.error("Error fetching unique sellers:", error);
     return [];
   }
+};
+
+type ApiSaleHistory = {
+  id: string;
+  order_id: string;
+  version: number;
+  type: string;
+  message: string | null;
+  changes: Record<string, unknown> | null;
+  snapshot: Record<string, unknown> | null;
+  date: string;
+  updated_by_id: string;
+  updated_by_name: string | null;
+  updated_by_email: string | null;
 };
 
 export const getSaleHistoryAction = async (orderId: string) => {
@@ -501,17 +365,25 @@ export const getSaleHistoryAction = async (orderId: string) => {
   if (!businessId) return [];
 
   try {
-    const updates = await db.orderUpdate.findMany({
-      where: { orderId, order: { businessId } },
-      include: {
-        updatedBy: {
-          select: { name: true, email: true }
-        }
+    const history = await apiFetch<ApiSaleHistory[]>(
+      `/sales/${encodeURIComponent(orderId)}/history`,
+    );
+    return history.map((row) => ({
+      id: row.id,
+      orderId: row.order_id,
+      businessId,
+      updatedById: row.updated_by_id,
+      version: row.version,
+      type: row.type as OrderUpdateWithUser["type"],
+      message: row.message,
+      date: new Date(row.date),
+      snapshot: row.snapshot as OrderUpdateWithUser["snapshot"],
+      changes: row.changes as OrderUpdateWithUser["changes"],
+      updatedBy: {
+        name: row.updated_by_name,
+        email: row.updated_by_email,
       },
-      orderBy: { date: "desc" },
-    });
-
-    return updates;
+    }));
   } catch (error) {
     console.error("Error fetching sale history:", error);
     return [];
@@ -521,11 +393,7 @@ export const getSaleHistoryAction = async (orderId: string) => {
 export type OrderUpdateWithUser = Prisma.OrderUpdateGetPayload<{
   include: {
     updatedBy: {
-      select: {
-        name: true;
-        email: true;
-      };
+      select: { name: true; email: true };
     };
   };
 }>;
-

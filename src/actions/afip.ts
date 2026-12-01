@@ -3,8 +3,27 @@
 import { auth } from "@/auth";
 import { UserRole } from "@prisma/client";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
-import type { AfipVoucherOperationResult } from "@/lib/server/afip-voucher";
 import type { AuthorizedFiscalSnapshotV1 } from "@/services/afip/credit-note";
+
+export type AfipVoucherOperationResult =
+  | {
+      success: true;
+      data: {
+        cae: string;
+        vencimiento: string;
+        nroComprobante: number | string;
+        qrData: string;
+        ptoVenta?: number | string;
+        fiscalSnapshot?: AuthorizedFiscalSnapshotV1;
+        fiscalSnapshotToken?: string;
+        sourcePath: "direct" | "afip" | "data" | "data.afip";
+      };
+    }
+  | {
+      error: string;
+      diagnostic?: unknown;
+      issuanceNotStarted?: true;
+    };
 
 export type CreateAfipVoucherResult = AfipVoucherOperationResult;
 

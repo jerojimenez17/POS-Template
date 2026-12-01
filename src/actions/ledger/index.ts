@@ -1,8 +1,8 @@
 "use server";
 
-import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import { revalidateTag } from "next/cache";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { requireFeature } from "@/lib/auth-gates";
 
@@ -42,6 +42,89 @@ interface LedgerAccount {
   status: string;
 }
 
+type ApiPageMeta = {
+  next_cursor: string | null;
+  has_more: boolean;
+  limit: number;
+};
+
+type ApiPage<T> = {
+  data: T[];
+  page: ApiPageMeta;
+};
+
+type ApiClient = {
+  id: string;
+  name: string;
+  email: string | null;
+  cell_phone: string | null;
+};
+
+type ApiProduct = {
+  id: string;
+  price: string;
+};
+
+type ApiUnpaidOrderSummary = {
+  id: string;
+  date: string;
+  total: string;
+  status: string;
+  paid_status: string;
+  client_id: string | null;
+  client_name: string | null;
+  client_balance: string | null;
+  notes: string | null;
+  items_count: number;
+};
+
+type ApiUnpaidOrderItem = {
+  id: string;
+  product_id: string | null;
+  code: string | null;
+  description: string | null;
+  price: string;
+  quantity: string;
+  sub_total: string;
+};
+
+type ApiUnpaidOrder = ApiUnpaidOrderSummary & {
+  items: ApiUnpaidOrderItem[];
+};
+
+type ApiOrderRef = {
+  id: string;
+};
+
+async function fetchAllPages<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const separator = path.includes("?") ? "&" : "?";
+    const page: ApiPage<T> = await apiFetch<ApiPage<T>>(
+      `${path}${separator}limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+    );
+    items.push(...page.data);
+    cursor = page.page.next_cursor;
+  } while (cursor);
+  return items;
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+}
+
+async function findClientByName(name: string): Promise<ApiClient | null> {
+  const clients = await fetchAllPages<ApiClient>(
+    `/clients?search=${encodeURIComponent(name)}`,
+  );
+  return clients.find((client) => client.name === name) ?? null;
+}
+
 export const createLedgerAccountAction = async (input: CreateLedgerInput) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
@@ -52,116 +135,44 @@ export const createLedgerAccountAction = async (input: CreateLedgerInput) => {
     return { error: featureCheck.error || "Esta funcionalidad no está disponible en tu plan actual." };
   }
 
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const year = now.getFullYear();
+  const clientName = input.clientName?.trim();
+  if (!clientName) return { error: "El nombre del cliente es obligatorio" };
+  if (input.products.length === 0) {
+    return { error: "La cuenta debe incluir al menos un producto" };
+  }
 
   try {
-    const result = await db.$transaction(async (tx) => {
-      // Find or create client
-      let client = await tx.client.findFirst({
-        where: {
-          businessId,
-          name: input.clientName,
+    let client = await findClientByName(clientName);
+    if (!client) {
+      client = await apiFetch<ApiClient>("/clients", {
+        method: "POST",
+        json: {
+          name: clientName,
+          email: input.clientEmail || null,
+          cell_phone: input.clientPhone || null,
         },
       });
+    }
 
-      if (!client) {
-        client = await tx.client.create({
-          data: {
-            name: input.clientName,
-            email: input.clientEmail,
-            cellPhone: input.clientPhone,
-            businessId,
-          },
-        });
-      }
-
-      // Create order with consignacion status
-      const total = input.products.reduce(
-        (acc, p) => acc + p.salePrice * p.amount,
-        0
-      );
-
-      const order = await tx.order.create({
-        data: {
-          total,
-          seller: session.user!.email || "",
-          status: "consignacion",
-          paidStatus: "inpago",
-          clientId: client.id,
-          businessId,
-          items: {
-            create: input.products.map((p) => ({
-              productId: p.id,
-              code: p.code,
-              description: p.description,
-              costPrice: p.price,
-              price: p.salePrice,
-              quantity: p.amount,
-              subTotal: p.salePrice * p.amount,
-            })),
-          },
-        },
-        include: { items: true, client: true },
-      });
-
-      // 🔥 OPTIMIZACIÓN: Ejecutar operaciones por lote en paralelo
-      await Promise.all([
-        ...input.products.map((item) =>
-          tx.product.update({
-            where: { id: item.id },
-            data: { amount: { decrement: item.amount }, last_update: new Date() },
-          })
-        ),
-        ...input.products.map((item) =>
-          tx.stockMovement.create({
-            data: {
-              type: "SALE",
-              quantity: -item.amount,
-              productId: item.id,
-              orderId: order.id,
-              businessId,
-              reason: `Venta a cuenta corriente: ${input.clientName}`,
-            },
-          })
-        ),
-        ...input.products.map((item) =>
-          tx.productRanking.upsert({
-            where: {
-              productId_month_year_businessId: {
-                productId: item.id,
-                month,
-                year,
-                businessId,
-              },
-            },
-            update: {
-              totalSold: { increment: item.amount },
-              totalIncome: { increment: item.amount * item.salePrice },
-            },
-            create: {
-              productId: item.id,
-              month,
-              year,
-              businessId,
-              totalSold: item.amount,
-              totalIncome: item.amount * item.salePrice,
-            },
-          })
-        ),
-      ]);
-
-      return order;
-    }, { maxWait: 10000, timeout: 60000 });
+    const order = await apiFetch<ApiOrderRef>("/unpaid-orders", {
+      method: "POST",
+      json: {
+        client_id: client.id,
+        items: input.products.map((product) => ({
+          product_id: product.id,
+          quantity: product.amount,
+        })),
+        seller: session.user?.email || null,
+      },
+    });
 
     revalidateTag(CACHE_TAGS.STOCK, "max");
     revalidateTag(CACHE_TAGS.ORDERS, "max");
     revalidateTag(CACHE_TAGS.CLIENTS, "max");
-    return { success: true, orderId: result.id };
+    return { success: true, orderId: order.id };
   } catch (error) {
     console.error("Error creating ledger account:", error);
-    return { error: "Error al crear cuenta corriente" };
+    return { error: apiErrorMessage(error, "Error al crear cuenta corriente") };
   }
 };
 
@@ -171,37 +182,85 @@ export const getLedgerAccountsAction = async (): Promise<LedgerAccount[]> => {
   if (!businessId) return [];
 
   try {
-    const orders = await db.order.findMany({
-      where: {
-        businessId,
-        status: "consignacion",
-      },
-      include: {
-        items: true,
-        client: true,
-      },
-      orderBy: { date: "desc" },
-    });
+    const summaries = await fetchAllPages<ApiUnpaidOrderSummary>(
+      "/unpaid-orders?status=all",
+    );
+    // The legacy ledger listed only consignment orders. The FastAPI contract
+    // cannot create that status, so the unified model is every unpaid order.
+    const accounts = summaries.filter((order) => order.paid_status === "inpago");
+    if (accounts.length === 0) return [];
 
-    return orders.map((order) => ({
-      id: order.id,
-      clientName: order.client?.name || "Sin nombre",
-      clientEmail: order.client?.email || "",
-      clientPhone: order.client?.cellPhone || "",
-      productsAccount: order.items.map((item) => ({
-        id: item.productId || item.id,
-        code: item.code || "",
-        description: item.description || "",
-        price: item.costPrice,
-        salePrice: item.price,
-        amount: item.quantity,
-        date: item.addedAt,
-      })),
-      total: order.total,
-      date: order.date,
-      last_update: order.date,
-      status: order.paidStatus,
-    }));
+    const detailResults = await Promise.allSettled(
+      accounts.map((account) =>
+        apiFetch<ApiUnpaidOrder>(`/unpaid-orders/${encodeURIComponent(account.id)}`),
+      ),
+    );
+    // A row deleted between the list and detail reads must not blank the view.
+    const details = detailResults.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    if (details.length === 0) return [];
+
+    const clientIds = [
+      ...new Set(details.flatMap((order) => (order.client_id ? [order.client_id] : []))),
+    ];
+    const clientEntries = await Promise.all(
+      clientIds.map(async (clientId) => {
+        try {
+          return [clientId, await apiFetch<ApiClient>(`/clients/${encodeURIComponent(clientId)}`)] as const;
+        } catch {
+          return [clientId, null] as const;
+        }
+      }),
+    );
+    const clientsById = new Map(clientEntries);
+
+    const productIds = [
+      ...new Set(
+        details.flatMap((order) =>
+          order.items.flatMap((item) => (item.product_id ? [item.product_id] : [])),
+        ),
+      ),
+    ];
+    const productPrices = new Map<string, number>();
+    for (const ids of chunk(productIds, 100)) {
+      try {
+        const page = await apiFetch<ApiPage<ApiProduct>>(
+          `/products?ids=${encodeURIComponent(ids.join(","))}&limit=100`,
+        );
+        for (const product of page.data) {
+          productPrices.set(product.id, Number(product.price));
+        }
+      } catch {
+        // Missing catalog data keeps the legacy cost fallback at 0.
+      }
+    }
+
+    return details.map((order) => {
+      const client = order.client_id ? clientsById.get(order.client_id) ?? null : null;
+      return {
+        id: order.id,
+        clientName: client?.name || order.client_name || "Sin nombre",
+        clientEmail: client?.email || "",
+        clientPhone: client?.cell_phone || "",
+        productsAccount: order.items.map((item) => ({
+          id: item.product_id || item.id,
+          code: item.code || "",
+          description: item.description || "",
+          // The unpaid-order item DTO omits the historical cost snapshot; use
+          // the current catalog cost when the product still exists.
+          price: item.product_id ? productPrices.get(item.product_id) ?? 0 : 0,
+          salePrice: Number(item.price),
+          amount: Number(item.quantity),
+          // The DTO omits addedAt; the order date is the closest available.
+          date: new Date(order.date),
+        })),
+        total: Number(order.total),
+        date: new Date(order.date),
+        last_update: new Date(order.date),
+        status: order.paid_status,
+      };
+    });
   } catch (error) {
     console.error("Error fetching ledger accounts:", error);
     return [];
@@ -210,7 +269,7 @@ export const getLedgerAccountsAction = async (): Promise<LedgerAccount[]> => {
 
 export const addProductsToLedgerAction = async (
   orderId: string,
-  products: LedgerProductInput[]
+  products: LedgerProductInput[],
 ) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
@@ -221,95 +280,25 @@ export const addProductsToLedgerAction = async (
     return { error: featureCheck.error || "Esta funcionalidad no está disponible en tu plan actual." };
   }
 
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const year = now.getFullYear();
+  if (products.length === 0) return { success: true };
 
   try {
-    await db.$transaction(async (tx) => {
-      const order = await tx.order.findFirst({
-        where: { id: orderId, businessId },
-      });
-
-      if (!order) throw new Error("Orden no encontrada");
-
-      const additionalTotal = products.reduce(
-        (acc, p) => acc + p.salePrice * p.amount,
-        0
-      );
-
-      await tx.order.update({
-        where: { id: orderId },
-        data: {
-          total: { increment: additionalTotal },
-        },
-      });
-
-      // 🔥 OPTIMIZACIÓN: Crear items + actualizar stock + movimientos + ranking en paralelo
-      await Promise.all([
-        ...products.map((item) =>
-          tx.orderItem.create({
-            data: {
-              orderId,
-              productId: item.id,
-              code: item.code,
-              description: item.description,
-              costPrice: item.price,
-              price: item.salePrice,
-              quantity: item.amount,
-              subTotal: item.salePrice * item.amount,
-            },
-          })
-        ),
-        ...products.map((item) =>
-          tx.product.update({
-            where: { id: item.id },
-            data: { amount: { decrement: item.amount }, last_update: new Date() },
-          })
-        ),
-        ...products.map((item) =>
-          tx.stockMovement.create({
-            data: {
-              type: "SALE",
-              quantity: -item.amount,
-              productId: item.id,
-              orderId,
-              businessId,
-            },
-          })
-        ),
-        ...products.map((item) =>
-          tx.productRanking.upsert({
-            where: {
-              productId_month_year_businessId: {
-                productId: item.id,
-                month,
-                year,
-                businessId,
-              },
-            },
-            update: {
-              totalSold: { increment: item.amount },
-              totalIncome: { increment: item.amount * item.salePrice },
-            },
-            create: {
-              productId: item.id,
-              month,
-              year,
-              businessId,
-              totalSold: item.amount,
-              totalIncome: item.amount * item.salePrice,
-            },
-          })
-        ),
-      ]);
-    }, { maxWait: 10000, timeout: 60000 });
+    await apiFetch<ApiUnpaidOrder>(`/unpaid-orders/${encodeURIComponent(orderId)}/items`, {
+      method: "POST",
+      json: {
+        items: products.map((product) => ({
+          product_id: product.id,
+          quantity: product.amount,
+        })),
+      },
+    });
 
     revalidateTag(CACHE_TAGS.STOCK, "max");
     revalidateTag(CACHE_TAGS.ORDERS, "max");
+    revalidateTag(CACHE_TAGS.CLIENTS, "max");
     return { success: true };
   } catch (error) {
     console.error("Error adding products to ledger:", error);
-    return { error: "Error al añadir productos a la cuenta" };
+    return { error: apiErrorMessage(error, "Error al añadir productos a la cuenta") };
   }
 };

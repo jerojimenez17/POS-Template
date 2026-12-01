@@ -1,8 +1,7 @@
 "use server";
 
 import { auth } from "@/auth";
-import { db } from "@/lib/db";
-import { getCachedPlan } from "@/lib/plan-resolver";
+import { apiFetch } from "@/lib/api/client";
 
 export interface TrialInfo {
   isTrial: boolean;
@@ -15,38 +14,55 @@ export interface TrialInfo {
   } | null;
 }
 
+type ApiBusiness = {
+  plan_name: string | null;
+  trial_ends_at: string | null;
+};
+
+type ApiEntitlements = {
+  plan: string;
+  features: Record<string, unknown>;
+  limits: Record<string, unknown>;
+  source: string;
+};
+
+const UNLIMITED_DAILY_LIMIT = 999999;
+
+function dailyLimit(limits: Record<string, unknown>, key: string): number {
+  const value = limits[key];
+  return typeof value === "number" ? value : UNLIMITED_DAILY_LIMIT;
+}
+
 export async function getTrialInfo(): Promise<TrialInfo | null> {
   const session = await auth();
   const businessId = session?.user?.businessId;
   if (!businessId) return null;
 
   try {
-    const plan = await getCachedPlan(businessId);
-    if (plan.plan !== "DEMO") {
+    const entitlements = await apiFetch<ApiEntitlements>(
+      "/businesses/me/entitlements",
+    );
+    if (entitlements.plan !== "DEMO") {
       return { isTrial: false, daysLeft: 0, trialEndsAt: null, dailyLimits: null };
     }
 
-    const business = await db.business.findUnique({
-      where: { id: businessId },
-      select: { trialEndsAt: true },
-    });
-
-    if (!business?.trialEndsAt) {
+    const business = await apiFetch<ApiBusiness>("/businesses/me");
+    if (!business.trial_ends_at) {
       return { isTrial: true, daysLeft: 0, trialEndsAt: null, dailyLimits: null };
     }
 
-    const now = new Date();
-    const diffMs = business.trialEndsAt.getTime() - now.getTime();
+    const trialEndsAt = new Date(business.trial_ends_at);
+    const diffMs = trialEndsAt.getTime() - Date.now();
     const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
 
     return {
       isTrial: true,
       daysLeft,
-      trialEndsAt: business.trialEndsAt,
+      trialEndsAt,
       dailyLimits: {
-        sales: plan.dailySalesLimit ?? 999999,
-        products: plan.dailyProductsLimit ?? 999999,
-        clients: plan.dailyClientsLimit ?? 999999,
+        sales: dailyLimit(entitlements.limits, "dailySalesLimit"),
+        products: dailyLimit(entitlements.limits, "dailyProductsLimit"),
+        clients: dailyLimit(entitlements.limits, "dailyClientsLimit"),
       },
     };
   } catch (e) {

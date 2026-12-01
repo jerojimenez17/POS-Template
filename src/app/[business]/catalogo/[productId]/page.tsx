@@ -14,7 +14,7 @@ export default async function ProductDetailPage({ params }: Props) {
   const business = await getBusinessBySlug(businessSlug);
   if (!business) notFound();
 
-  const product = await getPublicProductById(business.id, productId);
+  const product = await getPublicProductById(business.id, productId, businessSlug);
   if (!product) notFound();
 
   return (
@@ -24,7 +24,7 @@ export default async function ProductDetailPage({ params }: Props) {
         businessSlug={businessSlug}
         businessName={business.name}
       />
-      <PublicCart businessId={business.id} />
+      <PublicCart businessId={business.id} businessSlug={businessSlug} />
     </>
   );
 }

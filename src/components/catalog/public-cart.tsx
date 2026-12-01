@@ -30,9 +30,10 @@ import type Product from "@/models/Product";
 
 interface PublicCartProps {
   businessId: string;
+  businessSlug: string;
 }
 
-export function PublicCart({ businessId }: PublicCartProps) {
+export function PublicCart({ businessId, businessSlug }: PublicCartProps) {
   const { cartState, removeAll, removeItem, addUnit, removeUnit } = useContext(CartContext);
   const [isOpen, setIsOpen] = useState(false);
   const [isCheckout, setIsCheckout] = useState(false);
@@ -103,6 +104,7 @@ export function PublicCart({ businessId }: PublicCartProps) {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
             <CheckoutForm
               businessId={businessId}
+              businessSlug={businessSlug}
               onSuccess={() => setIsOpen(false)}
               onCancel={() => setIsCheckout(false)}
             />
