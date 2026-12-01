@@ -44,6 +44,14 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiRequestError) {
+    return error.message;
+  }
+  console.error("Unexpected API error", error);
+  return fallback;
+}
+
 export function getApiUrl(path: string): string {
   return `${API_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }

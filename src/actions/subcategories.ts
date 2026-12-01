@@ -1,48 +1,53 @@
 "use server";
 
-import { db } from "@/lib/db";
-import { auth } from "../../auth";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-import { assertWritePermission } from "@/lib/auth-gates";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 
-export const getSubcategories = async (categoryId?: string) => {
-  const session = await auth();
-  if (!session?.user?.businessId) return [];
+export type ApiSubcategory = {
+  id: string;
+  name: string;
+  categoryId: string;
+};
 
+type SubcategoryResponse = {
+  id: string;
+  name: string;
+  category_id: string;
+};
+
+function mapSubcategory(item: SubcategoryResponse): ApiSubcategory {
+  return {
+    id: item.id,
+    name: item.name,
+    categoryId: item.category_id,
+  };
+}
+
+export const getSubcategories = async (
+  categoryId?: string,
+): Promise<ApiSubcategory[]> => {
   try {
-    return await db.subcategory.findMany({
-      where: { 
-        businessId: session.user.businessId,
-        ...(categoryId ? { categoryId } : {})
-      },
-      orderBy: { name: "asc" },
-    });
+    const query = categoryId
+      ? `?category_id=${encodeURIComponent(categoryId)}`
+      : "";
+    const rows = await apiFetch<SubcategoryResponse[]>(`/subcategories${query}`);
+    return rows.map(mapSubcategory);
   } catch (error) {
-    console.error(error);
+    console.error("Error fetching subcategories", apiErrorMessage(error, "unknown"));
     return [];
   }
 };
 
 export const createSubcategory = async (name: string, categoryId: string) => {
-  const session = await auth();
-  if (!session?.user?.businessId) return { error: "No autorizado" };
-
-  const permission = await assertWritePermission();
-  if (!permission.success) return { error: permission.error, code: permission.code };
-
   try {
-    const subcategory = await db.subcategory.create({
-      data: {
-        name,
-        category: { connect: { id: categoryId } },
-        business: { connect: { id: session.user.businessId } },
-      },
+    const subcategory = await apiFetch<SubcategoryResponse>("/subcategories", {
+      method: "POST",
+      json: { name, category_id: categoryId },
     });
     revalidateTag(CACHE_TAGS.STOCK, "max");
-    return { success: "Subcategoría creada", subcategory };
+    return { success: "Subcategoría creada", subcategory: mapSubcategory(subcategory) };
   } catch (error) {
-    console.error(error);
-    return { error: "Error al crear subcategoría" };
+    return { error: apiErrorMessage(error, "Error al crear subcategoría") };
   }
 };
