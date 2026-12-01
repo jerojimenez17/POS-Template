@@ -208,6 +208,48 @@ Default in-memory (una instancia); Redis opcional para multi-instancia.
 | POST | `/products/bulk/amounts` | A | Stock masivo |
 | GET | `/inventory/movements` | T | Filtros por producto/tipo/fecha |
 
+#### 8.2.1 Carga masiva desde Excel
+
+El archivo Excel se parsea en el frontend. La API **no recibe el archivo** ni lo
+persiste: recibe filas normalizadas en JSON. Esto conserva la vista previa y el
+mapeo de columnas por proveedor en el navegador y evita almacenar archivos de
+usuarios.
+
+`POST /products/bulk/preview` y `POST /products/bulk` aceptan:
+
+```json
+{
+  "rows": [
+    {
+      "code": "A-001",
+      "description": "Producto",
+      "price": "100",
+      "amount": "5",
+      "brand_name": "Marca",
+      "category_name": "Categoria",
+      "subcategory_name": "Subcategoria",
+      "supplier_id": "sup_...",
+      "codebar": "779..."
+    }
+  ],
+  "update_existing": true,
+  "update_only": false,
+  "metadata_only": false,
+  "supplier_id": "sup_...",
+  "discount": "10",
+  "iva": "21",
+  "gain": "50"
+}
+```
+
+- La API resuelve o crea marcas, categorias y subcategorias por nombre.
+- `supplier_id` a nivel request aplica a todo el lote; el de la fila tiene prioridad.
+- `discount`, `iva` y `gain` activan la formula de precio usada por Excel.
+- `metadata_only` actualiza solo descripcion/clasificacion/codigo de barras y
+  preserva precio, stock y proveedor.
+- `update_only` ignora codigos nuevos.
+- La vista previa devuelve `CREATE`/`UPDATE`/`IGNORE` y los datos de cada fila.
+
 ### 8.3 Clasificación y proveedores
 
 | Método | Path | Auth |
