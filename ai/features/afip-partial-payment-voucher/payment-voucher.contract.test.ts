@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { describe, expect, it, vi } from "vitest";
 
 declare global {
@@ -30,7 +31,7 @@ interface Payment {
     };
   };
   total: number;
-  business?: { ptoVenta?: number[] };
+  business?: { cuit?: string; ptoVenta?: number[] };
 }
 
 interface VoucherDependencies {
@@ -133,7 +134,7 @@ function dependencies(overrides: Partial<VoucherDependencies> = {}) {
       return {
         kind: "authorized" as const,
         total: 123,
-        cae: "PAYMENT-CAE",
+        cae: "12345678901234",
         invoiceNumber: 77,
         pointOfSale: 3,
         issuedAt: new Date("2026-10-01T12:00:00.000Z"),
@@ -222,7 +223,7 @@ describe("payment voucher amount, mapping, and DTO contract", () => {
     mocks.issue.mockResolvedValue({
       kind: "authorized",
       total: 10,
-      cae: "PAYMENT-CAE-LEGACY",
+      cae: "12345678901234",
       invoiceNumber: 79,
       pointOfSale: 3,
       issuedAt: new Date("2026-10-03T12:00:00.000Z"),
@@ -290,6 +291,71 @@ describe("payment voucher amount, mapping, and DTO contract", () => {
     expect(printDto).toMatchObject({ invoiceNumber: 42, pointOfSale: 7 });
     expect(printDto).not.toMatchObject({ invoiceNumber: 1, pointOfSale: 1 });
   });
+
+  it("prints a partial-payment QR from a visually formatted Business CUIT as numeric ARCA payload", async () => {
+    const sourcePayment = payment({
+      business: { cuit: "30-71234567-8", ptoVenta: [3] },
+    });
+    const { deps, mocks } = dependencies();
+    mocks.findPayment.mockResolvedValue(sourcePayment);
+    mocks.getVoucher.mockResolvedValue({
+      status: "AUTHORIZED",
+      billType: "Factura A",
+      afipVoucherType: 1,
+      amount: 123,
+      total: 123,
+      cae: "12345678901234",
+      invoiceNumber: 77,
+      pointOfSale: 3,
+      issuedAt: new Date("2026-10-01T12:00:00.000Z"),
+      requestDate: "2026-10-01",
+      fiscalSnapshot: {
+        recipient: {
+          name: "Recipient at issuance",
+          ivaCondition: "Consumidor Final",
+          documentType: null,
+          documentNumber: null,
+        },
+      },
+    });
+    const service = await createService(deps);
+
+    const printableDto = await service.print({ cashMovementId: "movement-1" });
+
+    expect(printableDto.qrUrl).toBeTruthy();
+    if (typeof printableDto.qrUrl !== "string") {
+      throw new Error("Expected the partial-payment print DTO to contain a QR URL");
+    }
+    expect(printableDto).toMatchObject({
+      status: "AUTHORIZED",
+      recipient: { documentType: null, documentNumber: null },
+    });
+    const qrUrl = printableDto.qrUrl;
+    expect(qrUrl).toMatch(/^https:\/\/www\.afip\.gob\.ar\/fe\/qr\/\?p=/);
+    const encodedPayload = new URL(qrUrl).searchParams.get("p");
+    if (!encodedPayload) throw new Error("Expected the verified partial-payment QR URL payload");
+    const payload = JSON.parse(Buffer.from(encodedPayload, "base64").toString("utf8")) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      ver: 1,
+      fecha: "2026-10-01",
+      cuit: 30712345678,
+      ptoVta: 3,
+      tipoCmp: 1,
+      nroCmp: 77,
+      tipoDocRec: 99,
+      nroDocRec: 0,
+    });
+    expect(typeof payload.cuit).toBe("number");
+    expect(Object.keys(payload)).toHaveLength(13);
+
+    const pngDataUrl = await QRCode.toDataURL(qrUrl, { type: "image/png", margin: 0 });
+    const pngBase64 = pngDataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/)?.[1];
+    expect(pngBase64).toBeTruthy();
+    expect([...Buffer.from(pngBase64 ?? "", "base64").subarray(0, 8)])
+      .toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(mocks.issue).not.toHaveBeenCalled();
+    expect(mocks.persistAuthorized).not.toHaveBeenCalled();
+  });
 });
 
 describe("payment-scoped issuance and safety contract", () => {
@@ -348,7 +414,8 @@ describe("payment-scoped issuance and safety contract", () => {
 
     mocks.findPayment.mockResolvedValue(payment());
     mocks.isAfipEligible.mockResolvedValue(false);
-    await expect(service.issue({ cashMovementId: "movement-1", billType: "Factura B", ptoVenta: 3 })).rejects.toThrow();
+    const result = await service.issue({ cashMovementId: "movement-1", billType: "Factura B", ptoVenta: 3 });
+    expect(result).toMatchObject({ paymentRecorded: true, voucherStatus: "FAILED" });
     expect(mocks.issue).not.toHaveBeenCalled();
   });
 
@@ -389,7 +456,7 @@ describe("payment-scoped issuance and safety contract", () => {
       cashMovementId: "movement-1",
       billType: "Factura A",
       ptoVenta,
-    })).rejects.toThrow();
+    })).resolves.toMatchObject({ paymentRecorded: true, voucherStatus: "FAILED" });
 
     expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
@@ -405,7 +472,7 @@ describe("payment-scoped issuance and safety contract", () => {
       cashMovementId: "movement-1",
       billType: "Factura C",
       ptoVenta: 3,
-    })).rejects.toThrow();
+    })).resolves.toMatchObject({ paymentRecorded: true, voucherStatus: "FAILED" });
 
     expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
@@ -421,7 +488,7 @@ describe("payment-scoped issuance and safety contract", () => {
       cashMovementId: "movement-1",
       billType: "Factura B",
       ptoVenta: 3,
-    })).rejects.toThrow();
+    })).resolves.toMatchObject({ paymentRecorded: true, voucherStatus: "FAILED" });
 
     expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
@@ -435,7 +502,7 @@ describe("payment-scoped issuance and safety contract", () => {
       .mockResolvedValueOnce({
         kind: "authorized",
         total: 123,
-        cae: "PAYMENT-CAE-RETRY",
+        cae: "12345678901234",
         invoiceNumber: 78,
         pointOfSale: 8,
         issuedAt: new Date("2026-10-02T12:00:00.000Z"),
@@ -620,7 +687,8 @@ describe("payment-scoped issuance and safety contract", () => {
     });
     const service = await createService(deps);
 
-    await expect(service.issue({ cashMovementId: "movement-1", billType: "Factura B", ptoVenta: 3 })).rejects.toThrow();
+    const result = await service.issue({ cashMovementId: "movement-1", billType: "Factura B", ptoVenta: 3 });
+    expect(result).toMatchObject({ paymentRecorded: true, voucherStatus: "FAILED" });
     expect(mocks.claim).not.toHaveBeenCalled();
     expect(mocks.prepare).not.toHaveBeenCalled();
     expect(mocks.issue).not.toHaveBeenCalled();
@@ -645,7 +713,7 @@ describe("payment-scoped issuance and safety contract", () => {
       .mockResolvedValueOnce({
         kind: "authorized",
         total: 123,
-        cae: "PAYMENT-CAE-RETRY",
+        cae: "12345678901234",
         invoiceNumber: 78,
         pointOfSale: 3,
         issuedAt: new Date("2026-10-02T12:00:00.000Z"),
@@ -687,7 +755,7 @@ describe("payment-scoped issuance and safety contract", () => {
     ]);
     expect(mocks.issue).toHaveBeenCalledTimes(1);
 
-    mocks.getVoucher.mockResolvedValue({ status: "AUTHORIZED", cae: "PAYMENT-CAE", billType: "Factura B" });
+    mocks.getVoucher.mockResolvedValue({ status: "AUTHORIZED", cae: "12345678901234", billType: "Factura B" });
     await service.issue({ cashMovementId: "movement-1", billType: "Factura A", ptoVenta: 3 });
     expect(mocks.issue).toHaveBeenCalledTimes(1);
   });
@@ -709,7 +777,7 @@ describe("payment-scoped issuance and safety contract", () => {
     mocks.issue.mockResolvedValue({
       kind: "authorized",
       total: 122,
-      cae: "PAYMENT-CAE",
+      cae: "12345678901234",
       invoiceNumber: 77,
       pointOfSale: 3,
       issuedAt: new Date("2026-10-01T12:00:00.000Z"),
@@ -723,14 +791,15 @@ describe("payment-scoped issuance and safety contract", () => {
     expect(mocks.persistFailure).toHaveBeenCalledWith(expect.objectContaining({ status: "UNKNOWN" }));
   });
 
-  it("reconciles an existing remote voucher without issuing a replacement", async () => {
+  it("fails closed on incomplete remote reconciliation evidence without issuing a replacement", async () => {
     const { deps, mocks } = dependencies();
     mocks.reconcile.mockResolvedValue({ kind: "authorized", voucher: { cae: "FOUND-CAE", total: 123 } });
     const service = await createService(deps);
 
     const result = await service.reconcile({ cashMovementId: "movement-1" });
 
-    expect(result).toMatchObject({ status: "AUTHORIZED" });
+    expect(result).toEqual({ status: "UNKNOWN", reconciliationRequired: true });
+    expect(mocks.persistAuthorized).not.toHaveBeenCalled();
     expect(mocks.issue).not.toHaveBeenCalled();
   });
 

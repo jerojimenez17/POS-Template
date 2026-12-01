@@ -10,6 +10,7 @@ import {
 } from "@/lib/server/afip-voucher";
 import { MAX_WHOLE_PESO_AMOUNT, toPositiveWholePesos } from "@/lib/money";
 import { PaymentVoucherIssueError, paymentVoucherIssueFailureOutcome } from "@/lib/server/payment-voucher-outcome";
+import { buildArcaQrUrl, normalizeArcaIssuerCuit } from "@/services/afip/qr-payload";
 
 export { PaymentVoucherIssueError, paymentVoucherIssueFailureOutcome } from "@/lib/server/payment-voucher-outcome";
 export type { PaymentVoucherIssueFailureOutcome } from "@/lib/server/payment-voucher-outcome";
@@ -46,6 +47,7 @@ export interface PaymentVoucherPayment {
   };
   business?: {
     name?: string;
+    cuit?: string | null;
     ptoVenta?: number[];
     condicionIva?: string;
   };
@@ -70,8 +72,10 @@ export interface PaymentVoucherDependencies {
       amount: number;
       ptoVenta: number;
       recipientSnapshot: RecipientSnapshot;
-    }) => Promise<{ status: string; attempt: number; acquired: boolean }>;
+      requestDate: string;
+    }) => Promise<{ status: string; attempt: number; acquired: boolean; requestDate?: string }>;
     markDispatched?: (input: { paymentId: string; businessId: string; attempt: number }) => Promise<void>;
+    failPreparing?: (input: { paymentId: string; businessId: string; attempt: number }) => Promise<void>;
     persistAuthorized: (input: Record<string, unknown>) => Promise<void>;
     persistFailure: (input: Record<string, unknown>) => Promise<void>;
     getVoucher: (paymentId: string, businessId: string) => Promise<Record<string, unknown> | null>;
@@ -93,9 +97,13 @@ export interface PaymentVoucherDependencies {
           qrData?: string;
         }
     >;
-    reconcile: (paymentId: string) => Promise<
-      | { kind: "authorized"; voucher: Record<string, unknown> }
-      | { kind: "absent" }
+    reconcile: (paymentId: string, attemptNumber: number) => Promise<
+      | {
+          kind: "authorized";
+          correlation: { cashMovementId: string; attemptNumber: number };
+          voucher: Record<string, unknown>;
+        }
+      | { kind: "absent"; correlation: { cashMovementId: string; attemptNumber: number } }
       | { kind: "unresolved" }
     >;
   };
@@ -255,6 +263,20 @@ function safeFiscalSnapshot(invoice: PaymentVoucherInvoiceDto): Record<string, u
   };
 }
 
+function isRecipientSnapshot(value: unknown): value is RecipientSnapshot {
+  if (!isRecord(value)
+    || typeof value.name !== "string" || value.name.trim() === ""
+    || typeof value.ivaCondition !== "string" || value.ivaCondition.trim() === "") {
+    return false;
+  }
+
+  const absentDocument = (value.documentType === null || value.documentType === undefined)
+    && (value.documentNumber === null || value.documentNumber === undefined);
+  const validDocument = (value.documentType === "CUIT" || value.documentType === "DNI")
+    && typeof value.documentNumber === "string" && value.documentNumber.trim() !== "";
+  return absentDocument || validDocument;
+}
+
 function printAmountPesos(value: unknown): number {
   const pesos = parseAfipWholePesos(value);
   if (pesos === null) {
@@ -311,7 +333,14 @@ function validateAuthorizedPrintRecord(
     throw new Error("El comprobante de este pago no está autorizado para impresión");
   }
 
-  const fiscalSnapshot = validatedPrintFiscalSnapshot(value.fiscalSnapshot, billType);
+  const authorizedAttemptRecipient = isRecord(value.currentRecipientSnapshot)
+    ? value.currentRecipientSnapshot
+    : null;
+  const fiscalSnapshot = validatedPrintFiscalSnapshot(
+    authorizedAttemptRecipient ? { recipient: authorizedAttemptRecipient } : value.fiscalSnapshot,
+    billType,
+  );
+  const requestDate = civilDateFromStored(value.currentAttemptRequestDate ?? value.requestDate);
 
   return {
     status: "AUTHORIZED",
@@ -325,6 +354,7 @@ function validateAuthorizedPrintRecord(
     invoicePointOfSale: pointOfSale,
     pointOfSale,
     issuedAt,
+    ...(requestDate ? { requestDate } : {}),
     fiscalSnapshot,
   };
 }
@@ -375,6 +405,68 @@ function amountToPesosForPrint(amount: number): number {
   }
 }
 
+function captureArcaCivilDate(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function civilDateFromStored(value: unknown): string | undefined {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+}
+
+function buildPaymentVoucherQrUrl(
+  voucher: Record<string, unknown>,
+  payment: PaymentVoucherPayment,
+): string | null {
+  const snapshot = isRecord(voucher.fiscalSnapshot) ? voucher.fiscalSnapshot : null;
+  const recipient = snapshot && isRecord(snapshot.recipient) ? snapshot.recipient : null;
+  const fecha = civilDateFromStored(voucher.requestDate);
+  const issuerCuit = normalizeArcaIssuerCuit(payment.business?.cuit);
+  const cae = typeof voucher.cae === "string" ? Number(voucher.cae) : Number.NaN;
+  const tipoCmp = typeof voucher.afipVoucherType === "number" ? voucher.afipVoucherType : Number.NaN;
+  const nroCmp = typeof voucher.invoiceNumber === "number" ? voucher.invoiceNumber : Number.NaN;
+  const pointOfSale = voucher.invoicePointOfSale ?? voucher.pointOfSale;
+  const amount = typeof voucher.amount === "number" ? voucher.amount : Number(voucher.amount ?? voucher.total);
+  const documentType = recipient?.documentType;
+  const documentNumber = recipient?.documentNumber;
+  const noDocument = (documentType === null || documentType === undefined)
+    && (documentNumber === null || documentNumber === undefined);
+  const isConsumerFinal = typeof recipient?.ivaCondition === "string"
+    && recipient.ivaCondition.trim().toLocaleLowerCase().replace(/_/g, " ") === "consumidor final";
+  const tipoDocRec = documentType === "CUIT" ? 80
+    : documentType === "DNI" ? 96
+      : noDocument && isConsumerFinal ? 99 : null;
+  const nroDocRec = tipoDocRec === 99
+    ? 0
+    : tipoDocRec !== null && typeof documentNumber === "string" && /^\d+$/.test(documentNumber)
+      ? Number(documentNumber)
+      : null;
+  if (!fecha || !issuerCuit || tipoDocRec === null || nroDocRec === null) return null;
+
+  return buildArcaQrUrl({
+    ver: 1,
+    fecha,
+    cuit: Number(issuerCuit),
+    ptoVta: Number(pointOfSale),
+    tipoCmp,
+    nroCmp,
+    importe: amount,
+    moneda: "PES",
+    ctz: 1,
+    tipoDocRec,
+    nroDocRec,
+    tipoCodAut: "E",
+    codAut: cae,
+  });
+}
+
 function authorizedPrintDto(value: Record<string, unknown>): Record<string, unknown> {
   const snapshot = isRecord(value.fiscalSnapshot) ? value.fiscalSnapshot : {};
   const snapshotRecipient = isRecord(snapshot.recipient) ? snapshot.recipient : {};
@@ -390,6 +482,7 @@ function authorizedPrintDto(value: Record<string, unknown>): Record<string, unkn
     invoiceNumber: value.invoiceNumber,
     pointOfSale: value.invoicePointOfSale ?? value.pointOfSale,
     issuedAt: value.issuedAt,
+    ...(typeof value.requestDate === "string" ? { requestDate: value.requestDate } : {}),
     recipient: {
       name: snapshotRecipient.name,
       ivaCondition: snapshotRecipient.ivaCondition,
@@ -410,11 +503,17 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
   const amountToPesos = requirePositiveWholePesos;
   const mapBillType = billTypeCode;
 
-  const buildInvoice = (payment: PaymentVoucherPayment, selectedBillType: string, proposedPtoVenta: number): PaymentVoucherInvoiceDto => {
+  const buildInvoice = (
+    payment: PaymentVoucherPayment,
+    selectedBillType: string,
+    proposedPtoVenta: number,
+    reservedRecipient?: RecipientSnapshot,
+    requestDate?: string,
+  ): PaymentVoucherInvoiceDto => {
     const code = mapBillType(selectedBillType);
     const total = amountToPesos(payment.total);
     if (payment.businessId !== payment.order.businessId) throw new Error("Pago no encontrado");
-    const recipient = recipientFor(payment, selectedBillType);
+    const recipient = reservedRecipient ?? recipientFor(payment, selectedBillType);
     const ptoVenta = configuredPointOfSale(payment, proposedPtoVenta);
     const digits = recipient.documentNumber?.replace(/\D/g, "") ?? "";
     const numericDocument = /^\d+$/.test(digits) ? Number(digits) : 0;
@@ -431,11 +530,12 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
       clientIvaCondition: recipient.ivaCondition,
       clientDocumentType: recipient.documentType,
       clientDocumentNumber: recipient.documentNumber,
+      recipient,
       discount: 0,
       documentNumber: Number.isSafeInteger(numericDocument) ? numericDocument : 0,
       total,
       totalWithDiscount: total,
-      date: (payment.order.date ?? new Date()).toISOString(),
+      date: requestDate ?? (payment.order.date ?? new Date()).toISOString(),
       ptoVenta,
       products: [{
         id: payment.id,
@@ -453,6 +553,7 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     input: Record<string, unknown>,
     markRemoteDispatchPossible: () => void,
   ): Promise<Record<string, unknown>> => {
+    const capturedRequestDate = captureArcaCivilDate();
     const cashMovementId = typeof input.cashMovementId === "string" ? input.cashMovementId.trim() : "";
     const billType = typeof input.billType === "string" ? input.billType : "";
     const proposedPtoVenta = input.ptoVenta;
@@ -468,12 +569,31 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
       throw new Error("Pago no encontrado");
     }
     const existing = await dependencies.repository.getVoucher(cashMovementId, actorBusinessId);
+    const failUnclaimedPreparation = async (): Promise<void> => {
+      if (existing?.status !== "PENDING" || existing.currentAttemptStatus !== "PREPARING"
+        || typeof existing.currentAttempt !== "number" || !dependencies.repository.failPreparing) return;
+      await dependencies.repository.transaction(() => dependencies.repository.failPreparing!({
+        paymentId: cashMovementId,
+        businessId: actorBusinessId,
+        attempt: existing.currentAttempt as number,
+      }));
+    };
     if (existing?.status === "NOT_REQUIRED") return { paymentRecorded: true, voucherStatus: "NOT_REQUIRED" };
     if (existing?.status === "AUTHORIZED") return { paymentRecorded: true, voucherStatus: "AUTHORIZED" };
     if (existing?.status === "UNKNOWN") return { paymentRecorded: true, voucherStatus: "UNKNOWN", reconciliationRequired: true };
+    const isReservedPreparation = existing?.status === "PENDING" && existing.currentAttemptStatus === "PREPARING";
+    if (isReservedPreparation && (
+      existing.billType !== billType
+      || existing.invoicePointOfSale !== proposedPtoVenta
+      || (typeof existing.currentAttemptBillType === "string" && existing.currentAttemptBillType !== billType)
+      || (typeof existing.currentAttemptPointOfSale === "number" && existing.currentAttemptPointOfSale !== proposedPtoVenta)
+    )) {
+      return { paymentRecorded: true, voucherStatus: "PENDING" };
+    }
     if ((existing?.status === "FAILED" || existing?.status === "PENDING" || existing?.status === "ISSUING") && !retry) {
       if (existing.status === "FAILED") return { paymentRecorded: true, voucherStatus: "FAILED" };
-      if (existing.status === "PENDING" || existing.status === "ISSUING") {
+      if (existing.status === "ISSUING"
+        || (existing.status === "PENDING" && existing.currentAttemptStatus !== "PREPARING")) {
         return { paymentRecorded: true, voucherStatus: safeResultStatus(existing.status) };
       }
     }
@@ -481,25 +601,64 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     if (retry && existing && existing.status !== "FAILED") {
       return { paymentRecorded: true, voucherStatus: safeResultStatus(String(existing.status ?? "UNKNOWN")) };
     }
-    const recipient = recipientFor(payment, billType);
-    const ptoVenta = configuredPointOfSale(payment, proposedPtoVenta);
+    let recipient: RecipientSnapshot;
+    let ptoVenta: number;
+    try {
+      if (isReservedPreparation) {
+        if (!isRecipientSnapshot(existing.currentRecipientSnapshot)) {
+          throw new Error("reserved_payment_recipient_snapshot_invalid");
+        }
+        recipient = existing.currentRecipientSnapshot;
+      } else {
+        recipient = recipientFor(payment, billType);
+      }
+      ptoVenta = configuredPointOfSale(payment, proposedPtoVenta);
+    } catch {
+      await failUnclaimedPreparation();
+      return { paymentRecorded: true, voucherStatus: "FAILED", message: "Los datos fiscales no son válidos; el pago quedó registrado" };
+    }
     let amountPesos: number;
     try {
       amountPesos = amountToPesos(payment.total);
     } catch {
+      await failUnclaimedPreparation();
       return {
         paymentRecorded: true,
         voucherStatus: "FAILED",
         message: "El importe del pago no es válido; no se inició la emisión",
       };
     }
+    if (isReservedPreparation) {
+      const reservedAmount = existing.currentAttemptAmount ?? existing.amount;
+      if (typeof reservedAmount !== "number" || amountToPesos(reservedAmount) !== amountPesos) {
+        await failUnclaimedPreparation();
+        return { paymentRecorded: true, voucherStatus: "FAILED", message: "El importe reservado no coincide con el pago; no se inició la emisión" };
+      }
+    }
     if (existing?.status === "FAILED" && typeof existing.amount === "number"
       && amountToPesos(existing.amount) !== amountPesos) {
-      throw new Error("El importe del pago cambió y no se puede reutilizar el intento fiscal");
+      await failUnclaimedPreparation();
+      return { paymentRecorded: true, voucherStatus: "FAILED", message: "El importe del pago cambió; el pago quedó registrado" };
     }
-    if (!await dependencies.repository.isAfipEligible(actorBusinessId)) throw new Error("La facturación AFIP/ARCA no está habilitada");
+    let afipEligible = false;
+    try {
+      afipEligible = await dependencies.repository.isAfipEligible(actorBusinessId);
+    } catch {
+      await failUnclaimedPreparation();
+      return { paymentRecorded: true, voucherStatus: "FAILED", message: "No se pudo validar la habilitación AFIP/ARCA; el pago quedó registrado" };
+    }
+    if (!afipEligible) {
+      await failUnclaimedPreparation();
+      return { paymentRecorded: true, voucherStatus: "FAILED", message: "La facturación AFIP/ARCA no está habilitada; el pago quedó registrado" };
+    }
 
-    const invoice = buildInvoice(payment, billType, ptoVenta);
+    let invoice: PaymentVoucherInvoiceDto;
+    try {
+      invoice = buildInvoice(payment, billType, ptoVenta, recipient, capturedRequestDate);
+    } catch {
+      await failUnclaimedPreparation();
+      return { paymentRecorded: true, voucherStatus: "FAILED", message: "Los datos de la factura no son válidos; el pago quedó registrado" };
+    }
     const claim = await dependencies.repository.transaction(() => dependencies.repository.claim({
       paymentId: cashMovementId,
       businessId: actorBusinessId,
@@ -507,11 +666,14 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
       amount: amountPesos,
       ptoVenta,
       recipientSnapshot: recipient,
+      requestDate: capturedRequestDate,
     }));
     if (!claim.acquired) {
       const status = safeResultStatus(claim.status);
       return { paymentRecorded: true, voucherStatus: status, ...(status === "UNKNOWN" ? { reconciliationRequired: true } : {}) };
     }
+    const requestDate = claim.requestDate ?? capturedRequestDate;
+    invoice.date = requestDate;
 
     const persistFailure = async (status: "FAILED" | "UNKNOWN", code: string): Promise<void> => {
       const safeErrorCode = SAFE_ERROR_CODES.has(code) ? code : "REMOTE_OUTCOME_UNKNOWN";
@@ -578,7 +740,12 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     }
 
     const authorizedPesos = parseAfipWholePesos(remoteResult.total);
-    if (authorizedPesos !== amountPesos || remoteResult.pointOfSale !== ptoVenta) {
+    const hasValidAuthorizationIdentity = /^\d{14}$/.test(remoteResult.cae)
+      && Number.isSafeInteger(remoteResult.invoiceNumber)
+      && remoteResult.invoiceNumber > 0
+      && remoteResult.issuedAt instanceof Date
+      && !Number.isNaN(remoteResult.issuedAt.getTime());
+    if (authorizedPesos !== amountPesos || remoteResult.pointOfSale !== ptoVenta || !hasValidAuthorizationIdentity) {
       try {
         await dependencies.repository.transaction(() => dependencies.repository.persistFailure({
           paymentId: cashMovementId,
@@ -608,6 +775,9 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
       invoicePointOfSale: remoteResult.pointOfSale,
       pointOfSale: remoteResult.pointOfSale,
       issuedAt: remoteResult.issuedAt,
+      // requestDate is required by buildPaymentVoucherQrUrl to construct the
+      // ARCA QR URL. Without it, fecha is undefined and the QR returns null.
+      requestDate,
       fiscalSnapshot: safeFiscalSnapshot(invoice),
     };
     try {
@@ -638,15 +808,42 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     const payment = await dependencies.repository.findPayment(input.cashMovementId, businessId);
     if (!payment || payment.businessId !== businessId || payment.order.businessId !== businessId) throw new Error("Pago no encontrado");
     const current = await dependencies.repository.getVoucher(input.cashMovementId, businessId);
-    if (current && current.status !== "UNKNOWN") return { status: safeResultStatus(String(current.status)) };
-    const result = await dependencies.afip.reconcile(input.cashMovementId);
+    if (!current) return { status: "UNKNOWN", reconciliationRequired: true };
+    if (current.status !== "UNKNOWN") return { status: safeResultStatus(String(current.status)) };
+    const currentAttempt = current.currentAttempt;
+    if (typeof currentAttempt !== "number" || !Number.isSafeInteger(currentAttempt) || currentAttempt <= 0) {
+      return { status: "UNKNOWN", reconciliationRequired: true };
+    }
+
+    const result = await dependencies.afip.reconcile(input.cashMovementId, currentAttempt);
     if (result.kind === "unresolved") return { status: "UNKNOWN", reconciliationRequired: true };
+    if (!result.correlation || result.correlation.cashMovementId !== input.cashMovementId
+      || result.correlation.attemptNumber !== currentAttempt) {
+      if (result.kind === "authorized") {
+        const uncorrelatedTotal = Object.prototype.hasOwnProperty.call(result.voucher, "total")
+          ? result.voucher.total
+          : result.voucher.amount;
+        const observedTotal = parseObservedTotal(uncorrelatedTotal);
+        // A fractional amount is safe to record as an observation, but never
+        // compare it with the payment or attach the uncorrelated voucher.
+        if (observedTotal !== null && parseAfipWholePesos(uncorrelatedTotal) === null) {
+          await dependencies.repository.transaction(() => dependencies.repository.persistFailure({
+            paymentId: input.cashMovementId,
+            businessId,
+            attempt: currentAttempt,
+            status: "UNKNOWN",
+            safeErrorCode: "TOTAL_MISMATCH",
+            observedTotalPesos: observedTotal,
+          }));
+        }
+      }
+      return { status: "UNKNOWN", reconciliationRequired: true };
+    }
     if (result.kind === "absent") {
-      const attempt = typeof current?.currentAttempt === "number" ? current.currentAttempt : 0;
       await dependencies.repository.transaction(() => dependencies.repository.persistFailure({
         paymentId: input.cashMovementId,
         businessId,
-        attempt,
+        attempt: currentAttempt,
         status: "FAILED",
         safeErrorCode: "AFIP_REJECTED",
       }));
@@ -656,32 +853,68 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     const total = Object.prototype.hasOwnProperty.call(voucher, "total") ? voucher.total : voucher.amount;
     const reconciledPesos = parseAfipWholePesos(total);
     const paymentPesos = amountToPesos(payment.total);
-    if (reconciledPesos === null || reconciledPesos !== paymentPesos) {
+    const attemptBillType = current.currentAttemptBillType;
+    const attemptPtoVenta = current.currentAttemptPointOfSale;
+    const attemptAmount = current.currentAttemptAmount;
+    const attemptRecipient = current.currentRecipientSnapshot;
+    const voucherPtoVenta = voucher.invoicePointOfSale ?? voucher.pointOfSale;
+    const invoiceNumber = boundedPositiveInteger(voucher.invoiceNumber);
+    const issuedAt = safeObservedDate(voucher.issuedAt);
+    const hasValidAuthorizedVoucherIdentity = isSupportedBillType(attemptBillType)
+      && voucher.billType === attemptBillType
+      && voucher.afipVoucherType === billTypeCode(attemptBillType)
+      && typeof attemptPtoVenta === "number"
+      && voucherPtoVenta === attemptPtoVenta
+      && invoiceNumber !== null
+      && typeof voucher.cae === "string"
+      && /^\d{14}$/.test(voucher.cae)
+      && issuedAt !== null
+      && isRecipientSnapshot(attemptRecipient);
+
+    if (typeof attemptAmount !== "number" || !Number.isSafeInteger(attemptAmount)
+      || attemptAmount !== paymentPesos || reconciledPesos === null || reconciledPesos !== paymentPesos) {
       await dependencies.repository.transaction(() => dependencies.repository.persistFailure({
         paymentId: input.cashMovementId,
         businessId,
-        attempt: typeof current?.currentAttempt === "number" ? current.currentAttempt : 0,
+        attempt: currentAttempt,
         status: "UNKNOWN",
         safeErrorCode: "TOTAL_MISMATCH",
         ...safeAfipObservations(voucher),
       }));
       return { status: "UNKNOWN", reconciliationRequired: true };
     }
+    if (!hasValidAuthorizedVoucherIdentity) {
+      await dependencies.repository.transaction(() => dependencies.repository.persistFailure({
+        paymentId: input.cashMovementId,
+        businessId,
+        attempt: currentAttempt,
+        status: "UNKNOWN",
+        safeErrorCode: "REMOTE_OUTCOME_UNKNOWN",
+        ...safeAfipObservations(voucher),
+      }));
+      return { status: "UNKNOWN", reconciliationRequired: true };
+    }
+    const recipient = attemptRecipient as RecipientSnapshot;
+    const authorizedBillType = attemptBillType as SupportedBillType;
     await dependencies.repository.transaction(() => dependencies.repository.persistAuthorized({
       paymentId: input.cashMovementId,
       businessId,
-      attempt: typeof current?.currentAttempt === "number" ? current.currentAttempt : 0,
+      attempt: currentAttempt,
       status: "AUTHORIZED",
-      billType: voucher.billType,
-      afipVoucherType: voucher.afipVoucherType,
+      billType: authorizedBillType,
+      afipVoucherType: billTypeCode(authorizedBillType),
       amountPesos: paymentPesos,
       amount: paymentPesos,
       total,
       cae: voucher.cae,
-      invoiceNumber: voucher.invoiceNumber,
-      pointOfSale: voucher.pointOfSale,
-      issuedAt: voucher.issuedAt instanceof Date ? voucher.issuedAt : new Date(String(voucher.issuedAt)),
-      fiscalSnapshot: voucher.fiscalSnapshot,
+      invoiceNumber: boundedPositiveInteger(voucher.invoiceNumber) as number,
+      pointOfSale: attemptPtoVenta,
+      issuedAt,
+      fiscalSnapshot: {
+        client: recipient.name,
+        clientIvaCondition: recipient.ivaCondition,
+        recipient,
+      },
     }));
     return { status: "AUTHORIZED" };
   };
@@ -700,7 +933,8 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     }
 
     const trustedVoucher = validateAuthorizedPrintRecord(voucher, payment);
-    return authorizedPrintDto(trustedVoucher);
+    const dto = authorizedPrintDto(trustedVoucher);
+    return { ...dto, qrUrl: buildPaymentVoucherQrUrl(trustedVoucher, payment) };
   };
 
   return { amountToPesos, mapBillType, buildInvoice, issue, reconcile, print };
@@ -765,7 +999,7 @@ const databaseDependencies: PaymentVoucherDependencies = {
         where: { id, businessId, order: { is: { businessId } } },
         include: {
           order: { include: { client: true } },
-          business: { select: { name: true, ptoVenta: true, condicionIva: true } },
+          business: { select: { name: true, cuit: true, ptoVenta: true, condicionIva: true } },
         },
       });
       if (!movement?.order) return null;
@@ -777,6 +1011,7 @@ const databaseDependencies: PaymentVoucherDependencies = {
         paidMethod: movement.paidMethod,
         business: {
           name: movement.business.name,
+          cuit: movement.business.cuit,
           ptoVenta: movement.business.ptoVenta,
           condicionIva: movement.business.condicionIva,
         },
@@ -807,12 +1042,15 @@ const databaseDependencies: PaymentVoucherDependencies = {
       return business?.id === businessId && business.accountStatus !== "MOROSO"
         && business.features?.hasAfipBilling === true;
     },
-    claim: async ({ paymentId, businessId, billType, amount, ptoVenta, recipientSnapshot }) => {
+    claim: async ({ paymentId, businessId, billType, amount, ptoVenta, recipientSnapshot, requestDate }) => {
       const client = currentClient();
+      const requestDateValue = new Date(`${requestDate}T00:00:00.000Z`);
+      if (Number.isNaN(requestDateValue.getTime())) throw new Error("payment_voucher_request_date_invalid");
       let voucher = await client.paymentVoucher.findUnique({ where: { cashMovementId: paymentId } });
       if (voucher && voucher.businessId !== businessId) return { status: "UNKNOWN", attempt: voucher.currentAttempt, acquired: false };
       if (!voucher) {
         try {
+          const reservationTime = new Date();
           voucher = await client.paymentVoucher.create({
             data: {
               cashMovementId: paymentId,
@@ -823,6 +1061,8 @@ const databaseDependencies: PaymentVoucherDependencies = {
               afipVoucherType: billTypeCode(billType),
               invoicePointOfSale: ptoVenta,
               currentAttempt: 1,
+              createdAt: reservationTime,
+              updatedAt: reservationTime,
               attempts: { create: {
                 attemptNumber: 1,
                 status: "PREPARING",
@@ -830,10 +1070,12 @@ const databaseDependencies: PaymentVoucherDependencies = {
                 amount: new Prisma.Decimal(amount),
                 invoicePointOfSale: ptoVenta,
                 recipientSnapshot: recipientSnapshot as unknown as Prisma.InputJsonValue,
+                requestDate: requestDateValue,
+                startedAt: reservationTime,
               } },
             },
           });
-          return { status: "PENDING", attempt: 1, acquired: true };
+          return { status: "PENDING", attempt: 1, acquired: true, requestDate };
         } catch (error: unknown) {
           if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
           voucher = await client.paymentVoucher.findUnique({ where: { cashMovementId: paymentId } });
@@ -847,18 +1089,56 @@ const databaseDependencies: PaymentVoucherDependencies = {
         if (Date.now() - voucher.updatedAt.getTime() > 120_000) {
           const staleStatus = voucher.status === "PENDING" ? "FAILED" : "UNKNOWN";
           const staleCode = voucher.status === "PENDING" ? "PREFLIGHT_REJECTED" : "REMOTE_OUTCOME_UNKNOWN";
-          await client.paymentVoucher.update({ where: { id: voucher.id }, data: { status: staleStatus, lastErrorCode: staleCode } });
-          await client.paymentVoucherAttempt.updateMany({
-            where: { paymentVoucherId: voucher.id, attemptNumber: voucher.currentAttempt, status: { in: ["PREPARING", "ISSUING"] } },
-            data: { status: staleStatus, safeErrorCode: staleCode, finishedAt: new Date() },
+          const changed = await client.paymentVoucher.updateMany({
+            where: { id: voucher.id, status: voucher.status, updatedAt: voucher.updatedAt },
+            data: { status: staleStatus, lastErrorCode: staleCode },
           });
-          return { status: staleStatus, attempt: voucher.currentAttempt, acquired: false };
+          if (changed.count === 1) {
+            await client.paymentVoucherAttempt.updateMany({
+              where: { paymentVoucherId: voucher.id, attemptNumber: voucher.currentAttempt, status: { in: ["PREPARING", "ISSUING"] } },
+              data: { status: staleStatus, safeErrorCode: staleCode, finishedAt: new Date() },
+            });
+            return { status: staleStatus, attempt: voucher.currentAttempt, acquired: false };
+          }
+          const latest = await client.paymentVoucher.findUnique({ where: { cashMovementId: paymentId } });
+          return { status: latest?.status ?? "UNKNOWN", attempt: latest?.currentAttempt ?? voucher.currentAttempt, acquired: false };
+        }
+        if (voucher.status === "PENDING") {
+          const pendingAttempt = await client.paymentVoucherAttempt.findFirst({
+            where: { paymentVoucherId: voucher.id, attemptNumber: voucher.currentAttempt, status: "PREPARING" },
+          });
+          if (!pendingAttempt || pendingAttempt.startedAt.getTime() !== voucher.updatedAt.getTime()) {
+            return { status: voucher.status, attempt: voucher.currentAttempt, acquired: false };
+          }
+          const now = new Date();
+          const attemptClaimed = await client.paymentVoucherAttempt.updateMany({
+            where: { id: pendingAttempt.id, status: "PREPARING", startedAt: pendingAttempt.startedAt },
+            data: {
+              startedAt: now,
+              requestDate: pendingAttempt.requestDate ?? requestDateValue,
+            },
+          });
+          if (attemptClaimed.count !== 1) {
+            return { status: voucher.status, attempt: voucher.currentAttempt, acquired: false };
+          }
+          const voucherClaimed = await client.paymentVoucher.updateMany({
+            where: { id: voucher.id, status: "PENDING", updatedAt: voucher.updatedAt },
+            data: { updatedAt: new Date(now.getTime() + 1) },
+          });
+          if (voucherClaimed.count !== 1) throw new Error("payment_voucher_preparation_claim_conflict");
+          return {
+            status: voucher.status,
+            attempt: voucher.currentAttempt,
+            acquired: true,
+            requestDate: (pendingAttempt.requestDate ?? requestDateValue).toISOString().slice(0, 10),
+          };
         }
         return { status: voucher.status, attempt: voucher.currentAttempt, acquired: false };
       }
       if (voucher.status !== "FAILED") return { status: "UNKNOWN", attempt: voucher.currentAttempt, acquired: false };
 
       const attempt = voucher.currentAttempt + 1;
+      const retryReservationTime = new Date();
       await client.paymentVoucher.update({
         where: { id: voucher.id, status: "FAILED" },
         data: {
@@ -869,6 +1149,7 @@ const databaseDependencies: PaymentVoucherDependencies = {
           invoicePointOfSale: ptoVenta,
           currentAttempt: attempt,
           lastErrorCode: null,
+          updatedAt: retryReservationTime,
           attempts: { create: {
             attemptNumber: attempt,
             status: "PREPARING",
@@ -876,10 +1157,12 @@ const databaseDependencies: PaymentVoucherDependencies = {
             amount: new Prisma.Decimal(amount),
             invoicePointOfSale: ptoVenta,
             recipientSnapshot: recipientSnapshot as unknown as Prisma.InputJsonValue,
+            requestDate: requestDateValue,
+            startedAt: retryReservationTime,
           } },
         },
       });
-      return { status: "PENDING", attempt, acquired: true };
+      return { status: "PENDING", attempt, acquired: true, requestDate };
     },
     markDispatched: async ({ paymentId, businessId, attempt }) => {
       const client = currentClient();
@@ -893,6 +1176,30 @@ const databaseDependencies: PaymentVoucherDependencies = {
         data: { status: "ISSUING" },
       });
       if (attemptChanged.count !== 1) throw new Error("payment_voucher_attempt_dispatch_transition_conflict");
+    },
+    failPreparing: async ({ paymentId, businessId, attempt }) => {
+      const client = currentClient();
+      const voucher = await client.paymentVoucher.findFirst({
+        where: { cashMovementId: paymentId, businessId, currentAttempt: attempt, status: "PENDING" },
+        select: { id: true, updatedAt: true },
+      });
+      if (!voucher) return;
+      const now = new Date();
+      const attemptChanged = await client.paymentVoucherAttempt.updateMany({
+        where: {
+          paymentVoucherId: voucher.id,
+          attemptNumber: attempt,
+          status: "PREPARING",
+          startedAt: voucher.updatedAt,
+        },
+        data: { status: "FAILED", safeErrorCode: "PREFLIGHT_REJECTED", finishedAt: now },
+      });
+      if (attemptChanged.count !== 1) return;
+      const voucherChanged = await client.paymentVoucher.updateMany({
+        where: { id: voucher.id, businessId, currentAttempt: attempt, status: "PENDING", updatedAt: voucher.updatedAt },
+        data: { status: "FAILED", lastErrorCode: "PREFLIGHT_REJECTED" },
+      });
+      if (voucherChanged.count !== 1) throw new Error("payment_voucher_preflight_transition_conflict");
     },
     persistAuthorized: async (input) => {
       const client = currentClient();
@@ -951,21 +1258,56 @@ const databaseDependencies: PaymentVoucherDependencies = {
       });
     },
     getVoucher: async (paymentId, businessId) => {
-      const voucher = await db.paymentVoucher.findFirst({
-        where: { cashMovementId: paymentId, businessId },
-        include: {
-          attempts: {
-            where: { status: "FAILED" },
-            orderBy: { attemptNumber: "desc" },
-            take: 1,
-            select: { billType: true },
+      const findVoucher = () => db.paymentVoucher.findFirst({
+          where: { cashMovementId: paymentId, businessId },
+          include: {
+            attempts: {
+              orderBy: { attemptNumber: "desc" },
+              take: 1,
+              select: {
+                billType: true,
+                status: true,
+                attemptNumber: true,
+                amount: true,
+                invoicePointOfSale: true,
+                recipientSnapshot: true,
+                requestDate: true,
+              },
+            },
           },
-        },
       });
+      const voucher = await findVoucher();
       if (!voucher) return null;
+      const projectVoucher = (row: typeof voucher, statusOverride?: string): Record<string, unknown> => {
+        if (!row) return { status: "MISSING" };
+        const latestAttempt = row.attempts[0];
+        const attemptMetadata = latestAttempt?.attemptNumber === row.currentAttempt
+          ? {
+              currentAttemptBillType: latestAttempt.billType,
+              currentAttemptPointOfSale: latestAttempt.invoicePointOfSale,
+              currentAttemptAmount: Number(latestAttempt.amount.toString()),
+              ...(latestAttempt.status === "AUTHORIZED" && isRecord(latestAttempt.recipientSnapshot)
+                ? { currentRecipientSnapshot: latestAttempt.recipientSnapshot }
+                : {}),
+              ...(latestAttempt.status === "AUTHORIZED" && latestAttempt.attemptNumber === row.currentAttempt
+                && latestAttempt.requestDate ? { currentAttemptRequestDate: latestAttempt.requestDate } : {}),
+            }
+          : {};
+        const status = statusOverride ?? row.status;
+        return {
+          ...safePersistedVoucher({ ...row, status }),
+          ...attemptMetadata,
+          currentAttemptStatus: latestAttempt?.attemptNumber === row.currentAttempt
+            ? statusOverride ?? latestAttempt.status
+            : undefined,
+          lastFailedAttemptBillType: status === "FAILED" && latestAttempt?.status === "FAILED"
+            ? latestAttempt.billType
+            : null,
+        };
+      };
       if ((voucher.status === "ISSUING" || voucher.status === "PENDING")
         && Date.now() - voucher.updatedAt.getTime() > 120_000) {
-        await db.$transaction(async (tx) => {
+        const updated = await db.$transaction(async (tx) => {
           const changed = await tx.paymentVoucher.updateMany({
             where: { id: voucher.id, status: { in: ["ISSUING", "PENDING"] }, updatedAt: voucher.updatedAt },
             data: {
@@ -983,16 +1325,15 @@ const databaseDependencies: PaymentVoucherDependencies = {
               },
             });
           }
+          return changed.count;
         });
-        return {
-          ...safePersistedVoucher({ ...voucher, status: voucher.status === "PENDING" ? "FAILED" : "UNKNOWN" }),
-          lastFailedAttemptBillType: null,
-        };
+        if (updated === 0) {
+          const latestVoucher = await findVoucher();
+          return latestVoucher ? projectVoucher(latestVoucher) : null;
+        }
+        return projectVoucher(voucher, voucher.status === "PENDING" ? "FAILED" : "UNKNOWN");
       }
-      return {
-        ...safePersistedVoucher(voucher),
-        lastFailedAttemptBillType: voucher.attempts[0]?.billType ?? null,
-      };
+      return projectVoucher(voucher);
     },
     transaction: async <T>(callback: () => Promise<T>): Promise<T> => db.$transaction((tx) =>
       transactionStorage.run(tx, callback),
@@ -1003,7 +1344,14 @@ const databaseDependencies: PaymentVoucherDependencies = {
       const session = await auth();
       const user = session?.user;
       if (!user?.id || !user.businessId || !user.role) return { ok: false, definite: true };
-      const result = await prepareAfipVoucherForActor(invoice, user as AuthenticatedUserContext);
+      const requestDate = civilDateFromStored(invoice.date);
+      // This issuance purpose is server-owned and never derived from payment input.
+      const result = await prepareAfipVoucherForActor(
+        invoice,
+        user as AuthenticatedUserContext,
+        requestDate,
+        { issuancePurpose: "payment-voucher" },
+      );
       return "prepared" in result ? { ok: true, capability: result.prepared } : { ok: false, definite: true };
     },
     issue: async (capability, onDispatch) => {
