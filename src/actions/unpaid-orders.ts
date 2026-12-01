@@ -36,6 +36,7 @@ interface CreateUnpaidOrderInput {
   clientIvaCondition?: string;
   clientDocumentNumber?: string;
   notes?: string;
+  status?: "confirmado" | "consignacion";
 }
 
 interface CancelUnpaidOrderInput {
@@ -49,7 +50,14 @@ interface UpdateOrderDiscountInput {
   businessId: string;
 }
 
-export type LedgerStatus = "all" | "inpago" | "pago" | "pagado" | "pendiente" | "cancelado";
+export type LedgerStatus =
+  | "all"
+  | "inpago"
+  | "pago"
+  | "pagado"
+  | "pendiente"
+  | "consignacion"
+  | "cancelado";
 
 /** The business in the request is only a legacy consistency check, never an
  * authorization source. Server actions are public endpoints. */
@@ -279,6 +287,7 @@ export const createUnpaidOrder = async (input: CreateUnpaidOrderInput): Promise<
         discount_percentage: Number(input.discount) || 0,
         notes: input.notes?.trim() ? input.notes.trim() : null,
         seller: input.seller || null,
+        status: input.status || "confirmado",
       },
     });
 

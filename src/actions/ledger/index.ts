@@ -83,9 +83,11 @@ type ApiUnpaidOrderItem = {
   product_id: string | null;
   code: string | null;
   description: string | null;
+  cost_price: string;
   price: string;
   quantity: string;
   sub_total: string;
+  added_at: string;
 };
 
 type ApiUnpaidOrder = ApiUnpaidOrderSummary & {
@@ -163,6 +165,7 @@ export const createLedgerAccountAction = async (input: CreateLedgerInput) => {
           quantity: product.amount,
         })),
         seller: session.user?.email || null,
+        status: "consignacion",
       },
     });
 
@@ -182,12 +185,9 @@ export const getLedgerAccountsAction = async (): Promise<LedgerAccount[]> => {
   if (!businessId) return [];
 
   try {
-    const summaries = await fetchAllPages<ApiUnpaidOrderSummary>(
-      "/unpaid-orders?status=all",
+    const accounts = await fetchAllPages<ApiUnpaidOrderSummary>(
+      "/unpaid-orders?status=consignacion",
     );
-    // The legacy ledger listed only consignment orders. The FastAPI contract
-    // cannot create that status, so the unified model is every unpaid order.
-    const accounts = summaries.filter((order) => order.paid_status === "inpago");
     if (accounts.length === 0) return [];
 
     const detailResults = await Promise.allSettled(
@@ -247,13 +247,10 @@ export const getLedgerAccountsAction = async (): Promise<LedgerAccount[]> => {
           id: item.product_id || item.id,
           code: item.code || "",
           description: item.description || "",
-          // The unpaid-order item DTO omits the historical cost snapshot; use
-          // the current catalog cost when the product still exists.
-          price: item.product_id ? productPrices.get(item.product_id) ?? 0 : 0,
+          price: Number(item.cost_price),
           salePrice: Number(item.price),
           amount: Number(item.quantity),
-          // The DTO omits addedAt; the order date is the closest available.
-          date: new Date(order.date),
+          date: new Date(item.added_at),
         })),
         total: Number(order.total),
         date: new Date(order.date),

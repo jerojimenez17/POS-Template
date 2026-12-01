@@ -242,6 +242,7 @@ describe("unpaid-orders server actions — API contract", () => {
         discount_percentage: 10,
         notes: "nota",
         seller: null,
+        status: "confirmado",
       },
     });
   });

@@ -81,6 +81,7 @@ describe("ledger server actions — API contract", () => {
         client_id: "client-1",
         items: [{ product_id: "product-1", quantity: 2 }],
         seller: "seller@example.com",
+        status: "consignacion",
       },
     });
   });
@@ -110,29 +111,17 @@ describe("ledger server actions — API contract", () => {
 
   it("lists unpaid orders as legacy LedgerAccount rows", async () => {
     vi.mocked(apiFetch).mockImplementation(async (path: string) => {
-      if (path === "/unpaid-orders?status=all&limit=100") {
+      if (path === "/unpaid-orders?status=consignacion&limit=100") {
         return page([
           {
             id: "order-1",
             date: "2026-12-01T10:00:00.000Z",
             total: "30.00",
-            status: "confirmado",
+            status: "consignacion",
             paid_status: "inpago",
             client_id: "client-1",
             client_name: "Juan Pérez",
             client_balance: "30.00",
-            notes: null,
-            items_count: 1,
-          },
-          {
-            id: "order-paid",
-            date: "2026-11-01T10:00:00.000Z",
-            total: "10.00",
-            status: "confirmado",
-            paid_status: "pago",
-            client_id: "client-1",
-            client_name: "Juan Pérez",
-            client_balance: "0.00",
             notes: null,
             items_count: 1,
           },
@@ -143,7 +132,7 @@ describe("ledger server actions — API contract", () => {
           id: "order-1",
           date: "2026-12-01T10:00:00.000Z",
           total: "30.00",
-          status: "confirmado",
+          status: "consignacion",
           paid_status: "inpago",
           client_id: "client-1",
           client_name: "Juan Pérez",
@@ -162,9 +151,11 @@ describe("ledger server actions — API contract", () => {
               product_id: "product-1",
               code: "P1",
               description: "Producto",
+              cost_price: "10.00",
               price: "15.00",
               quantity: "2.000",
               sub_total: "30.00",
+              added_at: "2026-12-01T10:00:00.000Z",
             },
           ],
           payments: [],
@@ -172,9 +163,6 @@ describe("ledger server actions — API contract", () => {
       }
       if (path === "/clients/client-1") {
         return { id: "client-1", name: "Juan Pérez", email: "j@example.com", cell_phone: "555" };
-      }
-      if (path === "/products?ids=product-1&limit=100") {
-        return page([{ id: "product-1", price: "10.00" }]);
       }
       throw new Error(`Unexpected path ${path}`);
     });
