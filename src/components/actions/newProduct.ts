@@ -6,7 +6,6 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { parsePlanError } from "@/lib/plan-error";
-import { getDailyUsage, checkDailyLimit, incrementDailyUsage } from "@/lib/daily-limits";
 
 type NewProductInput = z.infer<typeof ProductSchema> & {
   imageUrls?: string[];
@@ -32,19 +31,6 @@ async function supplierPrefix(supplierId?: string): Promise<string | null> {
 export const newProduct = async (values: NewProductInput) => {
   const session = await auth();
   if (!session?.user?.businessId) return { error: "No autorizado" };
-
-  // Daily limit check for DEMO plan.
-  const usage = await getDailyUsage(session.user.businessId);
-  const dailyLimitCheck = await checkDailyLimit(
-    session.user.businessId,
-    "dailyProductsLimit",
-    usage.productsCreated,
-  );
-  if (!dailyLimitCheck.allowed) {
-    return {
-      error: `Has superado el límite diario de creación de productos (${dailyLimitCheck.limit}).`,
-    };
-  }
 
   const validateFields = ProductSchema.safeParse(values);
   if (!validateFields.success) {
@@ -83,7 +69,6 @@ export const newProduct = async (values: NewProductInput) => {
       },
     });
 
-    await incrementDailyUsage(session.user.businessId, "productsCreated");
     revalidatePath("/stock");
     return { success: "Producto cargado con éxito" };
   } catch (error) {
