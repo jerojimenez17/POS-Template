@@ -77,6 +77,13 @@ function salePayload(billState: ProcessSaleInput) {
     second_amount: secondAmount,
     client_id: billState.clientId || null,
     seller: billState.seller || null,
+    client_iva_condition: billState.clientIvaCondition || null,
+    client_document_type:
+      billState.clientDocumentType === "CUIT" ||
+      billState.clientDocumentType === "DNI"
+        ? billState.clientDocumentType
+        : null,
+    client_document_number: billState.clientDocumentNumber || null,
   };
 }
 
