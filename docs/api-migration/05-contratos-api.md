@@ -208,26 +208,25 @@ Default in-memory (una instancia); Redis opcional para multi-instancia.
 | POST | `/products/bulk/amounts` | A | Stock masivo |
 | GET | `/inventory/movements` | T | Filtros por producto/tipo/fecha |
 
-#### 8.2.1 Carga masiva desde Excel
+#### 8.2.1 Excel bulk import
 
-El archivo Excel se parsea en el frontend. La API **no recibe el archivo** ni lo
-persiste: recibe filas normalizadas en JSON. Esto conserva la vista previa y el
-mapeo de columnas por proveedor en el navegador y evita almacenar archivos de
-usuarios.
+Excel files are parsed by the frontend. The API **does not receive or persist the
+file**; it receives normalized JSON rows. This keeps preview and supplier column
+mapping in the browser and avoids storing user files.
 
-`POST /products/bulk/preview` y `POST /products/bulk` aceptan:
+`POST /products/bulk/preview` and `POST /products/bulk` accept:
 
 ```json
 {
   "rows": [
     {
       "code": "A-001",
-      "description": "Producto",
+      "description": "Product",
       "price": "100",
       "amount": "5",
-      "brand_name": "Marca",
-      "category_name": "Categoria",
-      "subcategory_name": "Subcategoria",
+      "brand_name": "Brand",
+      "category_name": "Category",
+      "subcategory_name": "Subcategory",
       "supplier_id": "sup_...",
       "codebar": "779..."
     }
@@ -242,13 +241,13 @@ usuarios.
 }
 ```
 
-- La API resuelve o crea marcas, categorias y subcategorias por nombre.
-- `supplier_id` a nivel request aplica a todo el lote; el de la fila tiene prioridad.
-- `discount`, `iva` y `gain` activan la formula de precio usada por Excel.
-- `metadata_only` actualiza solo descripcion/clasificacion/codigo de barras y
-  preserva precio, stock y proveedor.
-- `update_only` ignora codigos nuevos.
-- La vista previa devuelve `CREATE`/`UPDATE`/`IGNORE` y los datos de cada fila.
+- The API resolves or creates brands, categories and subcategories by name.
+- Request-level `supplier_id` applies to the whole batch; row-level values win.
+- `discount`, `iva` and `gain` enable the Excel pricing formula.
+- `metadata_only` updates only description/classification/barcode and preserves
+  price, stock and supplier.
+- `update_only` ignores new codes.
+- Preview returns `CREATE`/`UPDATE`/`IGNORE` plus each row payload.
 
 ### 8.3 Clasificación y proveedores
 
