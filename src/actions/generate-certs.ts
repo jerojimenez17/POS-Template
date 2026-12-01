@@ -1,12 +1,11 @@
 "use server";
 
-import { Prisma, UserRole } from "@prisma/client";
+import { UserRole } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
 import { auth } from "../../auth";
-import { db } from "@/lib/db";
-import { encrypt } from "@/lib/encryption";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { requireFeature } from "@/lib/auth-gates";
 
@@ -166,20 +165,23 @@ export const generateCertsAction = async (
     }
 
     try {
-      await db.business.update({
-        where: { id: targetBusinessId },
-        data: { cert: encrypt(generated.cert), key: encrypt(generated.key) },
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        return { error: "Negocio no encontrado" };
-      }
-
-      console.error(
-        "Certificate persistence failed",
-        error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unknown"
+      await apiFetch(
+        `/fiscal/certificates?business_id=${encodeURIComponent(targetBusinessId)}`,
+        {
+          method: "POST",
+          json: { cert_pem: generated.cert, key_pem: generated.key },
+        },
       );
-      return { error: "Error al guardar los certificados en la base de datos" };
+    } catch (error) {
+      console.error("Certificate persistence failed", {
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+      return {
+        error: apiErrorMessage(
+          error,
+          "Error al guardar los certificados en la API",
+        ),
+      };
     }
 
     revalidateTag(CACHE_TAGS.ARCA, "max");
