@@ -1,7 +1,6 @@
 "use server";
 
-import { db } from "@/lib/db";
-import { auth } from "@/auth";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 
 export type RankedProduct = {
   id: string;
@@ -11,47 +10,43 @@ export type RankedProduct = {
   ventas: number;
 };
 
-export const getProductRankingsAction = async (month: string) => {
-  const session = await auth();
-  const businessId = session?.user?.businessId;
-  if (!businessId) return [];
+type ApiRanking = {
+  product_id: string;
+  code: string | null;
+  description: string | null;
+  price: string;
+  quantity: string;
+  total_income: string;
+};
 
-  // Parse month string "yyyy-M" or "yyyy-MM"
+type ApiRankingResponse = {
+  month: number;
+  year: number;
+  timezone: string;
+  rows: ApiRanking[];
+};
+
+export const getProductRankingsAction = async (
+  month: string,
+): Promise<RankedProduct[]> => {
   const [yearStr, monthStr] = month.split("-");
-  const year = parseInt(yearStr, 10);
-  const monthNum = parseInt(monthStr, 10);
-
-  if (isNaN(year) || isNaN(monthNum)) return [];
+  const year = Number.parseInt(yearStr, 10);
+  const monthNum = Number.parseInt(monthStr, 10);
+  if (!Number.isInteger(year) || !Number.isInteger(monthNum)) return [];
 
   try {
-    const rankings = await db.productRanking.findMany({
-      where: {
-        businessId,
-        year,
-        month: monthNum,
-        totalSold: { gt: 0 },
-      },
-      include: {
-        product: {
-          select: {
-            code: true,
-            description: true,
-            salePrice: true,
-          },
-        },
-      },
-      orderBy: { totalSold: "desc" },
-    });
-
-    return rankings.map((r) => ({
-      id: r.productId,
-      code: r.product.code || "",
-      nombre: r.product.description || "",
-      price: r.product.salePrice,
-      ventas: r.totalSold,
+    const response = await apiFetch<ApiRankingResponse>(
+      `/reports/rankings?year=${year}&month=${monthNum}&limit=200`,
+    );
+    return response.rows.map((row) => ({
+      id: row.product_id,
+      code: row.code || "",
+      nombre: row.description || "",
+      price: Number(row.price),
+      ventas: Number(row.quantity),
     }));
   } catch (error) {
-    console.error("Error fetching product rankings:", error);
+    console.error("Error fetching product rankings", apiErrorMessage(error, "unknown"));
     return [];
   }
 };
