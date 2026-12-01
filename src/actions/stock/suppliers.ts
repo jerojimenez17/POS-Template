@@ -1,6 +1,6 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
+import type { JsonValue } from "@/types/domain";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
@@ -30,7 +30,7 @@ export type Supplier = {
   gain: number;
   creation_date: Date;
   businessId: string;
-  excelColumnMapping: Prisma.JsonValue;
+  excelColumnMapping: JsonValue;
 };
 
 function mapSupplier(supplier: ApiSupplier): Supplier {

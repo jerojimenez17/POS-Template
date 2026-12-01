@@ -60,7 +60,7 @@ import type {
   Brand,
   Category,
   Subcategory,
-} from "@prisma/client";
+} from "@/types/domain";
 
 export type ProductExtended = Product & {
   supplier?: Supplier | null;

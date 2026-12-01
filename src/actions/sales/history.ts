@@ -2,7 +2,7 @@ import { auth } from "@/auth";
 import { apiFetch } from "@/lib/api/client";
 import type BillState from "@/models/BillState";
 import { fail, type ActionResult } from "@/lib/action-result";
-import type { Prisma } from "@prisma/client";
+import type { Order, OrderItem, OrderUpdateType } from "@/types/domain";
 import { parseCAE } from "@/lib/cae";
 import { normalizeHistoricalDocumentType } from "@/lib/print/receipt-data";
 import type { SalesQueryInput } from "@/schemas/sales-query";
@@ -10,9 +10,7 @@ import { mapApiSaleToBillState, type ApiSale } from "@/lib/sales/map-api-sale";
 import { getRecoveredSalesBillType } from "@/services/sales-document-classification";
 import { CREDIT_NOTE_NON_ACTIONABLE_MESSAGE, getFiscalDiagnosticLogFields, normalizeAuthorizedFiscalSnapshot, normalizeSaleFiscalMetadata, type SaleFiscalContext, type SaleFiscalDiagnostic, type SaleFiscalRecovery } from "@/services/afip/credit-note";
 
-type OrderWithItems = Prisma.OrderGetPayload<{
-  include: { items: true; client: true };
-}>;
+type OrderWithItems = Order & { items: OrderItem[] };
 
 export function mapOrderToBillState(order: OrderWithItems & Record<string, unknown>): BillState {
   const metadata = order as OrderWithItems & {
@@ -390,10 +388,14 @@ export const getSaleHistoryAction = async (orderId: string) => {
   }
 };
 
-export type OrderUpdateWithUser = Prisma.OrderUpdateGetPayload<{
-  include: {
-    updatedBy: {
-      select: { name: true; email: true };
-    };
-  };
-}>;
+export type OrderUpdateWithUser = {
+  id: string;
+  orderId: string;
+  version: number;
+  type: OrderUpdateType;
+  message: string | null;
+  date: Date;
+  snapshot: unknown;
+  changes: unknown;
+  updatedBy: { name: string | null; email: string | null };
+};

@@ -20,7 +20,7 @@ import { UploadCloud, CheckCircle2, ArrowRight, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { getSuppliers } from "@/actions/stock";
-import type { Supplier } from "@prisma/client";
+import type { Supplier } from "@/types/domain";
 import CreateAttributeModal from "./create-attribute-modal";
 
 const HEADER_KEYWORDS: Record<keyof EditableSupplierExcelColumnMapping, string[]> = {

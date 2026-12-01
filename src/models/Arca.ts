@@ -1,4 +1,4 @@
-import type { IvaCondition } from "@prisma/client";
+import type { IvaCondition } from "@/types/domain";
 
 export interface ArcaData {
   cuit: string | null;

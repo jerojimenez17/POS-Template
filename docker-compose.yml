@@ -1,24 +1,6 @@
 name: pos-template
 
 services:
-  db:
-    image: postgres:17-alpine
-    container_name: pos-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-pos}
-      POSTGRES_USER: ${POSTGRES_USER:-pos}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pos}
-    ports:
-      - "${POSTGRES_PORT:-5434}:5432"
-    volumes:
-      - pos_postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   app:
     build:
       context: .
@@ -27,42 +9,21 @@ services:
     container_name: pos-app
     restart: unless-stopped
     init: true
-    depends_on:
-      db:
-        condition: service_healthy
     env_file:
       - path: .env
+        required: false
+      - path: .env.local
         required: false
     environment:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:-pos}@db:5432/${POSTGRES_DB:-pos}?schema=public
       AUTH_SECRET: ${AUTH_SECRET:-local-docker-auth-secret-change-me-32-chars}
       AUTH_TRUST_HOST: "true"
       AUTH_URL: http://localhost:${APP_PORT:-3000}
       NEXTAUTH_URL: http://localhost:${APP_PORT:-3000}
+      POS_API_URL: ${DOCKER_POS_API_URL:-http://host.docker.internal:8000/api/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${APP_PORT:-3000}:3000"
-
-  seed:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: pos-template:local
-    profiles: ["seed"]
-    depends_on:
-      db:
-        condition: service_healthy
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:-pos}@db:5432/${POSTGRES_DB:-pos}?schema=public
-      AUTH_SECRET: ${AUTH_SECRET:-local-docker-auth-secret-change-me-32-chars}
-    command: >-
-      sh -c "npx prisma db push --skip-generate && npx prisma db execute --file prisma/docker-setup.sql --schema prisma/schema.prisma && node prisma/seed-demo-almacen.mjs"
-
-volumes:
-  pos_postgres_data:

@@ -2,7 +2,6 @@ import { renderHook } from "@testing-library/react";
 import { useFeatures } from "@/hooks/useFeatures";
 import { describe, it, expect, vi } from "vitest";
 import { useSession } from "next-auth/react";
-import { Plan, BusinessStatus } from "@prisma/client";
 
 // Mock next-auth react hooks
 vi.mock("next-auth/react", () => ({
@@ -20,9 +19,9 @@ describe("useFeatures Client Hook Test Suite", () => {
 
     const { result } = renderHook(() => useFeatures());
 
-    expect(result.current.plan).toBe(Plan.BASIC);
+    expect(result.current.plan).toBe("BASIC");
     expect(result.current.hasFeature("hasAfipBilling")).toBe(false);
-    expect(result.current.isPlanAtLeast(Plan.PRO)).toBe(false);
+    expect(result.current.isPlanAtLeast("PRO")).toBe(false);
   });
 
   it("should validate active toggles for Enterprise tier", () => {
@@ -30,9 +29,9 @@ describe("useFeatures Client Hook Test Suite", () => {
       data: {
         user: {
           business: {
-            accountStatus: BusinessStatus.ACTIVO,
+            accountStatus: "ACTIVO",
             features: {
-              plan: Plan.ENTERPRISE,
+              plan: "ENTERPRISE",
               hasAfipBilling: true,
               hasPublicCatalog: true,
               hasClientLedger: true,
@@ -49,10 +48,10 @@ describe("useFeatures Client Hook Test Suite", () => {
 
     const { result } = renderHook(() => useFeatures());
 
-    expect(result.current.plan).toBe(Plan.ENTERPRISE);
+    expect(result.current.plan).toBe("ENTERPRISE");
     expect(result.current.hasFeature("hasAfipBilling")).toBe(true);
-    expect(result.current.isPlanAtLeast(Plan.PRO)).toBe(true);
-    expect(result.current.isPlanAtLeast(Plan.ENTERPRISE)).toBe(true);
+    expect(result.current.isPlanAtLeast("PRO")).toBe(true);
+    expect(result.current.isPlanAtLeast("ENTERPRISE")).toBe(true);
   });
 
   it("should assert limits accurately", () => {
@@ -60,9 +59,9 @@ describe("useFeatures Client Hook Test Suite", () => {
       data: {
         user: {
           business: {
-            accountStatus: BusinessStatus.ACTIVO,
+            accountStatus: "ACTIVO",
             features: {
-              plan: Plan.PRO,
+              plan: "PRO",
               maxProducts: 1000,
             },
           },
@@ -82,8 +81,8 @@ describe("useFeatures Client Hook Test Suite", () => {
       data: {
         user: {
           business: {
-            accountStatus: BusinessStatus.MOROSO,
-            features: { plan: Plan.BASIC },
+            accountStatus: "MOROSO",
+            features: { plan: "BASIC" },
           },
         },
       },

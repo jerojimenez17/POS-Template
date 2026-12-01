@@ -7,7 +7,7 @@ import type {
   ProductImage,
   Subcategory,
   Supplier,
-} from "@prisma/client";
+} from "@/types/domain";
 import { revalidateTag } from "next/cache";
 import { auth } from "@/auth";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
