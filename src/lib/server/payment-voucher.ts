@@ -1286,7 +1286,8 @@ const databaseDependencies: PaymentVoucherDependencies = {
               currentAttemptBillType: latestAttempt.billType,
               currentAttemptPointOfSale: latestAttempt.invoicePointOfSale,
               currentAttemptAmount: Number(latestAttempt.amount.toString()),
-              ...(latestAttempt.status === "AUTHORIZED" && isRecord(latestAttempt.recipientSnapshot)
+              ...((latestAttempt.status === "AUTHORIZED" || latestAttempt.status === "PREPARING")
+                && isRecord(latestAttempt.recipientSnapshot)
                 ? { currentRecipientSnapshot: latestAttempt.recipientSnapshot }
                 : {}),
               ...(latestAttempt.status === "AUTHORIZED" && latestAttempt.attemptNumber === row.currentAttempt
