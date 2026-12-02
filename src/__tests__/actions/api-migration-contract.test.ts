@@ -228,6 +228,7 @@ describe("frontend API migration contracts", () => {
     });
     expect(apiFetch).toHaveBeenCalledWith("/fiscal/invoices", {
       method: "POST",
+      headers: { "Idempotency-Key": "invoice-sale-1" },
       json: {
         order_id: "sale-1",
         bill_type: "Factura B",

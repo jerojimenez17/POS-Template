@@ -29,6 +29,7 @@ export type CreateAfipVoucherResult = AfipVoucherOperationResult;
 
 type ApiInvoice = {
   order_id: string;
+  status?: string;
   bill_type: string;
   afip_voucher_type: number;
   cae: string;
@@ -116,12 +117,18 @@ export const createAfipVoucherAction = async (
   try {
     const invoice = await apiFetch<ApiInvoice>("/fiscal/invoices", {
       method: "POST",
+      headers: { "Idempotency-Key": `invoice-${orderId}` },
       json: {
         order_id: orderId,
         bill_type: billType,
         point_of_sale: pointOfSale,
       },
     });
+    if (invoice.status === "PENDING") {
+      return preIssueError(
+        "La factura qued? pendiente de confirmaci?n en AFIP. Reintent? consultar el estado antes de emitir otra.",
+      );
+    }
     const fiscalSnapshot = invoice.fiscal_snapshot
       ? (invoice.fiscal_snapshot as unknown as AuthorizedFiscalSnapshotV1)
       : undefined;

@@ -94,7 +94,12 @@ export async function createOrRetryPaymentVoucherAction(
       `/fiscal/payments/${encodeURIComponent(
         parsed.data.cashMovementId,
       )}/${parsed.data.retry ? "retry" : "voucher"}`,
-      { method: "POST" },
+      {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": `payment-voucher-${parsed.data.cashMovementId}`,
+        },
+      },
     );
     return {
       paymentRecorded: true,
