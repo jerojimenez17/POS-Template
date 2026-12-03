@@ -267,7 +267,7 @@ const CashRegister = ({ session }: Props) => {
             <TabsTrigger value="audits">Arqueos</TabsTrigger>
           </TabsList>
           <TabsContent value="day" className="mt-0">
-            <CashDayPanel />
+            <CashDayPanel refreshCount={refreshTotal} />
           </TabsContent>
           <TabsContent value="movements" className="mt-0 space-y-6">
         <TotalPanel refreshCount={refreshTotal} />

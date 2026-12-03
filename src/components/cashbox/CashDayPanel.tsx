@@ -51,7 +51,7 @@ function Metric({
   );
 }
 
-export default function CashDayPanel() {
+export default function CashDayPanel({ refreshCount = 0 }: { refreshCount?: number }) {
   const [active, setActive] = useState<CashboxSessionRecord | null>(null);
   const [income, setIncome] = useState(0);
   const [withdrawals, setWithdrawals] = useState(0);
@@ -96,14 +96,17 @@ export default function CashDayPanel() {
       const movements = await getFilteredMovements({
         fromDate: sessionDate,
         toDate: today,
-        paymentMethod: "CASH",
+        paymentMethod: "ALL",
       });
       if (!movements.success) {
         setError(movements.error);
         return;
       }
       const sessionMovements = movements.movements.filter(
-        (movement) => movement.cashboxSessionId === session.id,
+        (movement) => movement.cashboxSessionId === session.id
+          && ["efectivo", "deposito", "depósito", "retiro"].includes(
+            (movement.paidMethod || "").toLowerCase(),
+          ),
       );
       setIncome(sessionMovements.reduce((total, movement) => total + Math.max(0, movement.total), 0));
       setWithdrawals(sessionMovements.reduce((total, movement) => total + Math.max(0, -movement.total), 0));
@@ -118,7 +121,7 @@ export default function CashDayPanel() {
     // Initial synchronization with the active cashbox session.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-  }, [refresh]);
+  }, [refresh, refreshCount]);
 
   const currentBalance = active ? active.initialBalance + income - withdrawals : 0;
 
@@ -190,14 +193,19 @@ export default function CashDayPanel() {
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="Saldo inicial" value={money(active.initialBalance)} icon={Wallet} />
-            <Metric label="Ingresos" value={money(income)} hint="Movimientos positivos" icon={TrendingUp} tone="green" />
-            <Metric label="Retiros" value={money(withdrawals)} hint="Movimientos negativos" icon={TrendingDown} tone="red" />
-            <Metric label="Saldo actual" value={money(currentBalance)} hint="Inicial + ingresos - retiros" icon={Banknote} />
+            <Metric label="Ingresos" value={money(income)} hint="Efectivo + dep?sitos" icon={TrendingUp} tone="green" />
+            <Metric label="Retiros" value={money(withdrawals)} hint="Efectivo + retiros" icon={TrendingDown} tone="red" />
+            <Metric label="Saldo actual" value={money(currentBalance)} hint="Efectivo disponible" icon={Banknote} />
           </div>
           <Card>
             <CardContent className="flex flex-col gap-2 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <span className="text-muted-foreground">Caja asignada</span>
-              <span className="font-semibold">{active.cashbox?.name ?? "Caja principal"}</span>
+              <div>
+                <p className="font-semibold">{active.cashbox?.name ?? "Caja principal"}</p>
+                <p className="text-xs text-muted-foreground">
+                  La caja del d?a incluye efectivo y movimientos manuales de ingreso/retiro. Las tarjetas y otros medios quedan en Movimientos.
+                </p>
+              </div>
+              <span className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Solo efectivo</span>
             </CardContent>
           </Card>
         </>
