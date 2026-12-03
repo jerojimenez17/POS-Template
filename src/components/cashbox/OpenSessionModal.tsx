@@ -19,10 +19,12 @@ import { useCashbox } from "@/context/CashboxContext";
 
 export const OpenSessionModal = ({ 
   isOpen, 
-  onClose 
+  onClose,
+  onSuccess,
 }: { 
   isOpen: boolean; 
-  onClose: () => void 
+  onClose: () => void;
+  onSuccess?: () => void;
 }) => {
   const [initialBalance, setInitialBalance] = useState("");
   const [loading, setLoading] = useState(false);
@@ -53,6 +55,7 @@ export const OpenSessionModal = ({
     } else {
       setHasActiveSession(true);
       setInitialBalance("");
+      onSuccess?.();
       onClose();
       router.refresh();
     }

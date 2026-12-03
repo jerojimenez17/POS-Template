@@ -34,10 +34,12 @@ export const CloseSessionModal = ({
   isOpen,
   onClose,
   onClosingChange,
+  onClosed,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onClosingChange?: (closing: boolean) => void;
+  onClosed?: () => void;
 }) => {
   const [loading, setLoading] = useState(false);
   const [finalBalance, setFinalBalance] = useState<string>("");
@@ -69,6 +71,7 @@ export const CloseSessionModal = ({
     setFinalBalance("");
     onClosingChange?.(false);
     setHasActiveSession(false);
+    onClosed?.();
     onClose();
     router.refresh();
   };

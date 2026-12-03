@@ -31,7 +31,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
     return (
       <div className="flex flex-col items-center justify-center h-[50vh] space-y-4">
         <h2 className="text-2xl font-bold">Venta no encontrada</h2>
-        <Link href="/searchBill" className="text-blue-500 hover:underline flex items-center gap-1">
+        <Link href="/ventas" className="text-blue-500 hover:underline flex items-center gap-1">
           <ArrowLeft className="h-4 w-4" /> Volver a ventas
         </Link>
       </div>

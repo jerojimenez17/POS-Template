@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { useMobileNav } from "@/context/MobileNavContext";
 import {
   FileText,
+  Receipt,
   Package,
   BookOpen,
   Calculator,
@@ -41,6 +42,7 @@ const navGroups: NavGroup[] = [
     label: "Operación",
     items: [
       { label: "Facturar", href: "/newBill", icon: <FileText className="h-5 w-5" /> },
+      { label: "Ventas", href: "/ventas", icon: <Receipt className="h-5 w-5" /> },
       { label: "Stock", href: "/stock/productDashboard", icon: <Package className="h-5 w-5" /> },
       { label: "Fichero", href: "/account-ledger", icon: <BookOpen className="h-5 w-5" /> },
       { label: "Clientes", href: "/clients", icon: <Contact className="h-5 w-5" /> },

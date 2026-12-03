@@ -20,6 +20,9 @@ import { ArrowLeft, Wallet } from "lucide-react";
 import Link from "next/link";
 
 import { Session } from "next-auth";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import CashDayPanel from "@/components/cashbox/CashDayPanel";
+import CashAuditsPanel from "@/components/cashbox/CashAuditsPanel";
 import { formatLocalDate } from "@/utils/date";
 
 interface Props {
@@ -256,7 +259,17 @@ const CashRegister = ({ session }: Props) => {
         </div>
       </header>
 
-      <div className="max-w-5xl w-full mx-auto px-6 mt-6 flex flex-col gap-6">
+      <div className="max-w-5xl w-full mx-auto px-6 mt-6">
+        <Tabs defaultValue="day" className="space-y-5">
+          <TabsList className="grid w-full grid-cols-3 sm:w-auto">
+            <TabsTrigger value="day">{"Caja del d\u00eda"}</TabsTrigger>
+            <TabsTrigger value="movements">Movimientos</TabsTrigger>
+            <TabsTrigger value="audits">Arqueos</TabsTrigger>
+          </TabsList>
+          <TabsContent value="day" className="mt-0">
+            <CashDayPanel />
+          </TabsContent>
+          <TabsContent value="movements" className="mt-0 space-y-6">
         <TotalPanel refreshCount={refreshTotal} />
 
         <section
@@ -430,6 +443,11 @@ const CashRegister = ({ session }: Props) => {
             </Table>
           </div>
         </section>
+          </TabsContent>
+          <TabsContent value="audits" className="mt-0">
+            <CashAuditsPanel />
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );

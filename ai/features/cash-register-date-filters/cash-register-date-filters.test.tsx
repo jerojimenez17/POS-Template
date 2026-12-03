@@ -7,7 +7,7 @@ const { filteredMovementsMock, legacyMovementsMock, pusherSubscribeMock, pusherU
   return {
     filteredMovementsMock: vi.fn(),
     legacyMovementsMock: vi.fn(),
-    pusherSubscribeMock: vi.fn((_channelName: string) => channel),
+    pusherSubscribeMock: vi.fn(() => channel),
     pusherUnsubscribeMock: vi.fn(),
     totalPanelMock: vi.fn(),
   };
@@ -24,6 +24,8 @@ vi.mock("@/components/TotalPanel", () => ({ default: (props: { refreshCount: num
   totalPanelMock(props);
   return <section aria-label="Balance en Efectivo Actual">Balance en Efectivo Actual</section>;
 } }));
+vi.mock("@/components/cashbox/CashDayPanel", () => ({ default: () => null }));
+vi.mock("@/components/cashbox/CashAuditsPanel", () => ({ default: () => null }));
 
 import CashRegister from "@/components/CashRegister";
 
@@ -40,6 +42,12 @@ const cashResult = (id: string, amount: number, total = amount) => ({
 });
 
 const session = { user: { businessId: "business-a" } } as never;
+
+const renderCashRegister = () => {
+  const result = render(<CashRegister session={session} />);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Movimientos" }), { button: 0 });
+  return result;
+};
 
 const todayDateString = () => {
   const now = new Date();
@@ -58,7 +66,7 @@ describe("CashRegister historical movement filters", () => {
   });
 
   it("starts with today's inclusive date limits and the accessible Solo efectivo method selected", async () => {
-    render(<CashRegister session={session} />);
+    renderCashRegister();
 
     expect(screen.getByLabelText("Desde")).toHaveAttribute("type", "date");
     expect(screen.getByLabelText("Hasta")).toHaveAttribute("type", "date");
@@ -82,7 +90,7 @@ describe("CashRegister historical movement filters", () => {
         movements: [{ ...cashResult("card-1", 18).movements[0], paidMethod: "Tarjeta" }],
         total: 18,
       });
-    render(<CashRegister session={session} />);
+    renderCashRegister();
 
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-05-10" } });
     await screen.findByText("cajero");
@@ -110,7 +118,7 @@ describe("CashRegister historical movement filters", () => {
       .mockResolvedValueOnce({ success: true, movements: [], total: 0 })
       .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
       .mockResolvedValueOnce(cashResult("new-filter", 25, 25));
-    render(<CashRegister session={session} />);
+    renderCashRegister();
 
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-05-01" } });
     fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-05-12" } });
@@ -125,7 +133,7 @@ describe("CashRegister historical movement filters", () => {
   });
 
   it("reports invalid date order accessibly without requesting a partial range", async () => {
-    render(<CashRegister session={session} />);
+    renderCashRegister();
     const initialCalls = filteredMovementsMock.mock.calls.length;
 
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-05-12" } });
@@ -141,7 +149,7 @@ describe("CashRegister historical movement filters", () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveInitial = resolve; }))
       .mockResolvedValueOnce({ success: false, error: "No se pudo cargar el historial" })
       .mockResolvedValueOnce(cashResult("retry-row", 10, 10));
-    render(<CashRegister session={session} />);
+    renderCashRegister();
 
     expect(screen.getByRole("status")).toBeInTheDocument();
     await act(async () => {
@@ -160,7 +168,7 @@ describe("CashRegister historical movement filters", () => {
     filteredMovementsMock
       .mockResolvedValueOnce(cashResult("loaded-before-error", 12, 12))
       .mockResolvedValueOnce({ success: false, error: "No se pudo cargar el historial" });
-    render(<CashRegister session={session} />);
+    renderCashRegister();
     expect(await screen.findByText("cajero")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: "Todos los medios de pago" }));
@@ -181,7 +189,7 @@ describe("CashRegister historical movement filters", () => {
       total: 18,
     });
 
-    render(<CashRegister session={session} />);
+    renderCashRegister();
 
     expect(await screen.findByText(/\$\s*18\b/)).toBeInTheDocument();
     expect(screen.getByText(/\+\s*\$\s*10\b/)).toBeInTheDocument();
@@ -193,7 +201,7 @@ describe("CashRegister historical movement filters", () => {
   it("re-queries active filters for Pusher events without resubscribing on filter changes", async () => {
     const bind = vi.fn();
     pusherSubscribeMock.mockReturnValue({ bind });
-    render(<CashRegister session={session} />);
+    renderCashRegister();
     await waitFor(() => expect(filteredMovementsMock).toHaveBeenCalledTimes(1));
     expect(pusherSubscribeMock).toHaveBeenCalledTimes(1);
 
@@ -221,7 +229,7 @@ describe("CashRegister historical movement filters", () => {
     const bind = vi.fn();
     pusherSubscribeMock.mockReturnValue({ bind });
 
-    render(<CashRegister session={session} />);
+    renderCashRegister();
     await waitFor(() => expect(filteredMovementsMock).toHaveBeenCalledTimes(1));
     expect(pendingReads).toHaveLength(1);
 
@@ -293,7 +301,7 @@ describe("CashRegister historical movement filters", () => {
       .mockReturnValueOnce({ bind: bindBusinessA })
       .mockReturnValueOnce({ bind: bindBusinessB });
 
-    const { rerender } = render(<CashRegister session={session} />);
+    const { rerender } = renderCashRegister();
     expect(await screen.findByText("business-a-cashier")).toBeInTheDocument();
     const businessATotal = screen.getByText(/Total de movimientos filtrados \(neto\)/i).parentElement;
     expect(businessATotal).toHaveTextContent(/101/);
@@ -349,7 +357,7 @@ describe("CashRegister historical movement filters", () => {
   });
 
   it("keeps TotalPanel balance semantics and refresh prop independent from history filters", async () => {
-    render(<CashRegister session={session} />);
+    renderCashRegister();
     expect(screen.getByRole("region", { name: "Balance en Efectivo Actual" })).toBeInTheDocument();
     expect(totalPanelMock).toHaveBeenCalledWith(expect.objectContaining({ refreshCount: 0 }));
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-05-10" } });
