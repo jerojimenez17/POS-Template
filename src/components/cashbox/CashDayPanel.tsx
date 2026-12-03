@@ -193,7 +193,7 @@ export default function CashDayPanel({ refreshCount = 0 }: { refreshCount?: numb
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="Saldo inicial" value={money(active.initialBalance)} icon={Wallet} />
-            <Metric label="Ingresos" value={money(income)} hint="Efectivo + dep?sitos" icon={TrendingUp} tone="green" />
+            <Metric label="Ingresos" value={money(income)} hint="Efectivo + depósitos" icon={TrendingUp} tone="green" />
             <Metric label="Retiros" value={money(withdrawals)} hint="Efectivo + retiros" icon={TrendingDown} tone="red" />
             <Metric label="Saldo actual" value={money(currentBalance)} hint="Efectivo disponible" icon={Banknote} />
           </div>
@@ -202,7 +202,7 @@ export default function CashDayPanel({ refreshCount = 0 }: { refreshCount?: numb
               <div>
                 <p className="font-semibold">{active.cashbox?.name ?? "Caja principal"}</p>
                 <p className="text-xs text-muted-foreground">
-                  La caja del d?a incluye efectivo y movimientos manuales de ingreso/retiro. Las tarjetas y otros medios quedan en Movimientos.
+                  La caja del día incluye efectivo y movimientos manuales de ingreso/retiro. Las tarjetas y otros medios quedan en Movimientos.
                 </p>
               </div>
               <span className="text-xs font-semibold uppercase tracking-wide text-emerald-600">Solo efectivo</span>
