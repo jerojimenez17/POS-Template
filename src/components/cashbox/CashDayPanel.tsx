@@ -6,7 +6,7 @@ import { Banknote, LockKeyhole, RefreshCw, TrendingDown, TrendingUp, Wallet } fr
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { getActiveSession, type CashboxSessionRecord } from "@/actions/cashbox";
+import { getActiveSession, getCashboxes, type CashBoxRecord, type CashboxSessionRecord } from "@/actions/cashbox";
 import { getFilteredMovements } from "@/actions/movements";
 import { OpenSessionModal } from "./OpenSessionModal";
 import { CloseSessionButton } from "./CloseSessionButton";
@@ -57,6 +57,8 @@ export default function CashDayPanel() {
   const [withdrawals, setWithdrawals] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cashboxes, setCashboxes] = useState<CashBoxRecord[]>([]);
+  const [selectedCashboxId, setSelectedCashboxId] = useState<string>("");
   const [openModal, setOpenModal] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -70,6 +72,19 @@ export default function CashDayPanel() {
       }
       const session = result.data ?? null;
       setActive(session);
+
+      const cashboxesResult = await getCashboxes();
+      const availableCashboxes = cashboxesResult.success && Array.isArray(cashboxesResult.data)
+        ? cashboxesResult.data
+        : [];
+      setCashboxes(availableCashboxes);
+      setSelectedCashboxId((current) => {
+        const preferred = session?.cashboxId ?? current;
+        return availableCashboxes.some((cashbox) => cashbox.id === preferred)
+          ? preferred
+          : (availableCashboxes[0]?.id ?? "");
+      });
+
       if (!session) {
         setIncome(0);
         setWithdrawals(0);
@@ -124,17 +139,36 @@ export default function CashDayPanel() {
               : "Abrí una caja para comenzar a registrar ingresos y retiros."}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Actualizar
-          </Button>
-          {active ? (
-            <CloseSessionButton hasActiveSession onClosed={() => void refresh()} />
-          ) : (
-            <Button size="sm" onClick={() => setOpenModal(true)}>
-              <LockKeyhole className="mr-2 h-4 w-4" /> Abrir caja
-            </Button>
+        <div className="flex flex-col gap-2 sm:items-end">
+          {cashboxes.length > 1 && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              Caja asignada
+              <select
+                aria-label="Caja asignada"
+                value={selectedCashboxId}
+                onChange={(event) => setSelectedCashboxId(event.target.value)}
+                disabled={Boolean(active)}
+                title={active ? "Cerr? la caja para cambiar de caja." : "Eleg? la caja para abrir."}
+                className="rounded-md border border-input bg-background px-2 py-1.5 text-sm font-medium text-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {cashboxes.map((cashbox) => (
+                  <option key={cashbox.id} value={cashbox.id}>{cashbox.name}</option>
+                ))}
+              </select>
+            </label>
           )}
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Actualizar
+            </Button>
+            {active ? (
+              <CloseSessionButton hasActiveSession onClosed={() => void refresh()} />
+            ) : (
+              <Button size="sm" onClick={() => setOpenModal(true)} disabled={!selectedCashboxId}>
+                <LockKeyhole className="mr-2 h-4 w-4" /> Abrir caja
+              </Button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -172,6 +206,7 @@ export default function CashDayPanel() {
       {openModal && (
         <OpenSessionModal
           isOpen
+          cashboxId={selectedCashboxId || undefined}
           onClose={() => setOpenModal(false)}
           onSuccess={() => void refresh()}
         />

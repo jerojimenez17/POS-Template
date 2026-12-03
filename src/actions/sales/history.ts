@@ -209,6 +209,10 @@ interface DailyReportData {
   totalDiscounts: number;
   totalReturns: number;
   netTotal: number;
+  fiscalSales: number;
+  fiscalOrderCount: number;
+  remitoSales: number;
+  remitoOrderCount: number;
   orderCount: number;
   returnCount: number;
   paymentMethods: Record<string, number>;
@@ -226,6 +230,10 @@ type ApiReportTotals = {
   total_discounts: string;
   total_returns: string;
   net_total: string;
+  fiscal_sales: string;
+  fiscal_order_count: number;
+  remito_sales: string;
+  remito_order_count: number;
   payment_methods: Record<string, string>;
   stock_movement_count: number;
   stock_activity: {
@@ -247,6 +255,10 @@ function mapReportTotals(report: ApiReportTotals): DailyReportData {
     totalDiscounts: Number(report.total_discounts),
     totalReturns: Number(report.total_returns),
     netTotal: Number(report.net_total),
+    fiscalSales: Number(report.fiscal_sales),
+    fiscalOrderCount: report.fiscal_order_count,
+    remitoSales: Number(report.remito_sales),
+    remitoOrderCount: report.remito_order_count,
     orderCount: report.order_count,
     returnCount: report.return_count,
     paymentMethods: Object.fromEntries(

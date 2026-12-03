@@ -224,7 +224,7 @@ const CashRegister = ({ session }: Props) => {
   };
 
   return (
-    <div className="min-h-full flex flex-col bg-slate-50 dark:bg-gray-900 pb-10">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-gray-900 pb-10">
       <header className="p-4 md:p-6 border-b bg-white dark:bg-gray-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" asChild>
@@ -259,7 +259,7 @@ const CashRegister = ({ session }: Props) => {
         </div>
       </header>
 
-      <div className="max-w-5xl w-full mx-auto px-6 mt-6">
+      <div className="max-w-7xl w-full mx-auto flex-1 px-4 md:px-6 py-6">
         <Tabs defaultValue="day" className="space-y-5">
           <TabsList className="grid w-full grid-cols-3 sm:w-auto">
             <TabsTrigger value="day">{"Caja del d\u00eda"}</TabsTrigger>

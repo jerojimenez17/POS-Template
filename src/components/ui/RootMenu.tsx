@@ -1,7 +1,7 @@
 "use client";
 import MenuCard from "./MenuCard";
 import { useSession } from "next-auth/react";
-import { LayoutGrid, FileText, Package, BookOpen, Calculator, BarChart3, Users, Box, Settings } from "lucide-react";
+import { LayoutGrid, FileText, Receipt, Package, BookOpen, Calculator, BarChart3, Users, Box, Settings } from "lucide-react";
 
 const RootMenu = () => {
   const { data: session } = useSession();
@@ -14,6 +14,10 @@ const RootMenu = () => {
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           <MenuCard url="/newBill" title="Vender">
             <FileText className="w-16 h-16" strokeWidth={1.5} />
+          </MenuCard>
+
+          <MenuCard url="/ventas" title="Ventas">
+            <Receipt className="w-16 h-16" strokeWidth={1.5} />
           </MenuCard>
           
           <MenuCard url="/stock/productDashboard" title="Stock">

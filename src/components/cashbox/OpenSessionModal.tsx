@@ -21,10 +21,12 @@ export const OpenSessionModal = ({
   isOpen, 
   onClose,
   onSuccess,
+  cashboxId,
 }: { 
   isOpen: boolean; 
   onClose: () => void;
   onSuccess?: () => void;
+  cashboxId?: string;
 }) => {
   const [initialBalance, setInitialBalance] = useState("");
   const [loading, setLoading] = useState(false);
@@ -43,7 +45,7 @@ export const OpenSessionModal = ({
       return;
     }
 
-    const result = await openSession(amount);
+    const result = await openSession(amount, cashboxId);
     
     if ('error' in result && result.error) {
       const parsed = parsePlanError(result.error);

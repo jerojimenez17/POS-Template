@@ -10,6 +10,7 @@ import {
   CreditCard,
   Package,
   Receipt,
+  RefreshCw,
   RotateCcw,
   ShoppingBag,
   TrendingUp,
@@ -29,6 +30,10 @@ export interface ReportDashboardData {
   totalReturns: number;
   returnCount: number;
   netTotal: number;
+  fiscalSales: number;
+  fiscalOrderCount: number;
+  remitoSales: number;
+  remitoOrderCount: number;
   paymentMethods: Record<string, number>;
   stockMovementCount: number;
   stockActivity: { ins: Array<{ quantity: number }>; outs: Array<{ quantity: number }> };
@@ -92,23 +97,80 @@ function PaymentChart({ methods }: { methods: Record<string, number> }) {
           <CreditCard className="h-4 w-4 text-primary" /> Ventas por medio de pago
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         {entries.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No hay ventas en el período.</p>
-        ) : entries.map(([method, value]) => (
-          <div key={method} className="space-y-1">
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="font-medium">{method}</span>
-              <span className="font-semibold tabular-nums">{money(value)}</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary"
-                style={{ width: `${Math.max(3, (value / max) * 100)}%` }}
-              />
+          <p className="py-8 text-center text-sm text-muted-foreground">No hay ventas en el per?odo.</p>
+        ) : (
+          <div className="flex h-52 items-end gap-3 overflow-x-auto border-b border-border px-1 pb-3">
+            {entries.map(([method, value]) => (
+              <div key={method} className="flex h-full min-w-14 flex-1 flex-col items-center justify-end gap-2">
+                <span className="text-[10px] font-semibold tabular-nums text-muted-foreground">{money(value)}</span>
+                <div className="flex w-full flex-1 items-end">
+                  <div
+                    className="mx-auto w-full max-w-12 rounded-t-md bg-primary transition-all"
+                    style={{ height: `${Math.max(3, (value / max) * 100)}%` }}
+                    title={`${method}: ${money(value)}`}
+                  />
+                </div>
+                <span className="w-full truncate text-center text-[10px] font-medium" title={method}>{method}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FiscalSplit({
+  fiscalSales,
+  fiscalOrderCount,
+  remitoSales,
+  remitoOrderCount,
+}: {
+  fiscalSales: number;
+  fiscalOrderCount: number;
+  remitoSales: number;
+  remitoOrderCount: number;
+}) {
+  const total = fiscalSales + remitoSales;
+  const fiscalPercentage = total > 0 ? (fiscalSales / total) * 100 : 0;
+  const gradient = total > 0
+    ? `conic-gradient(#2563eb 0 ${fiscalPercentage}%, #f59e0b ${fiscalPercentage}% 100%)`
+    : "conic-gradient(#e2e8f0 0 100%)";
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Receipt className="h-4 w-4 text-primary" /> Facturaci?n del per?odo
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-col items-center gap-5 sm:flex-row">
+          <div className="relative h-32 w-32 shrink-0 rounded-full" style={{ background: gradient }}>
+            <div className="absolute inset-5 flex flex-col items-center justify-center rounded-full bg-card">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Total</span>
+              <span className="text-sm font-black">{money(total)}</span>
             </div>
           </div>
-        ))}
+          <div className="w-full space-y-3 text-sm">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-medium"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Ventas fiscales</span>
+                <span className="font-semibold tabular-nums">{money(fiscalSales)}</span>
+              </div>
+              <p className="ml-4 text-xs text-muted-foreground">{fiscalOrderCount} comprobantes</p>
+            </div>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-medium"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Remitos</span>
+                <span className="font-semibold tabular-nums">{money(remitoSales)}</span>
+              </div>
+              <p className="ml-4 text-xs text-muted-foreground">{remitoOrderCount} comprobantes</p>
+            </div>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );
@@ -247,8 +309,8 @@ export default function ReportDashboard() {
                 className="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm"
               />
             </label>
-            <Button type="button" variant="outline" onClick={() => setReload((value) => value + 1)}>
-              Actualizar
+            <Button type="button" variant="outline" onClick={() => setReload((value) => value + 1)} disabled={loading}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Actualizar
             </Button>
             <Button asChild>
               <Link href={salesHref}>
@@ -279,8 +341,14 @@ export default function ReportDashboard() {
             <MetricCard label="Devoluciones" value={money(report.totalReturns)} hint={`${report.returnCount} operaciones`} icon={RotateCcw} tone="red" />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <div className="grid gap-4 lg:grid-cols-3">
             <PaymentChart methods={report.paymentMethods} />
+            <FiscalSplit
+              fiscalSales={report.fiscalSales}
+              fiscalOrderCount={report.fiscalOrderCount}
+              remitoSales={report.remitoSales}
+              remitoOrderCount={report.remitoOrderCount}
+            />
             <TopProducts rows={rankings} />
           </div>
 

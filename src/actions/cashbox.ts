@@ -233,7 +233,7 @@ export const getActiveSession = async () => {
   }
 };
 
-export const openSession = async (initialBalance: number) => {
+export const openSession = async (initialBalance: number, cashboxId?: string) => {
   try {
     const permissionResult = await assertWritePermission();
     if (!permissionResult.success) return fail(permissionResult.error);
@@ -246,7 +246,7 @@ export const openSession = async (initialBalance: number) => {
 
     const newSession = await apiFetch<ApiCashSession>("/cash-sessions", {
       method: "POST",
-      json: { initial_balance: initialBalance },
+      json: { initial_balance: initialBalance, ...(cashboxId ? { cashbox_id: cashboxId } : {}) },
     });
     revalidateTag(CACHE_TAGS.CASHBOX, "max");
     return { success: true, session: mapSession(newSession) };
