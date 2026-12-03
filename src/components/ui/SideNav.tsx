@@ -42,7 +42,7 @@ const navGroups: NavGroup[] = [
     label: "Operación",
     items: [
       { label: "Facturar", href: "/newBill", icon: <FileText className="h-5 w-5" /> },
-      { label: "Ventas", href: "/ventas", icon: <Receipt className="h-5 w-5" /> },
+      { label: "Ventas", href: "/searchBill", icon: <Receipt className="h-5 w-5" /> },
       { label: "Caja", href: "/cashRegister", icon: <Calculator className="h-5 w-5" /> },
       { label: "Fichero", href: "/account-ledger", icon: <BookOpen className="h-5 w-5" /> },
       { label: "Clientes", href: "/clients", icon: <Contact className="h-5 w-5" /> },

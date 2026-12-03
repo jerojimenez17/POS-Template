@@ -18,9 +18,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  getDailyReportAction,
   getRankingsAction,
+  getReportOverviewAction,
   type RankingRow,
+  type ReportOverviewDay,
 } from "@/actions/sales/report";
 
 export interface ReportDashboardData {
@@ -35,6 +36,7 @@ export interface ReportDashboardData {
   remitoSales: number;
   remitoOrderCount: number;
   paymentMethods: Record<string, number>;
+  days: ReportOverviewDay[];
   stockMovementCount: number;
   stockActivity: { ins: Array<{ quantity: number }>; outs: Array<{ quantity: number }> };
 }
@@ -214,6 +216,40 @@ function TopProducts({ rows }: { rows: RankingRow[] }) {
   );
 }
 
+function TrendChart({ days }: { days: ReportOverviewDay[] }) {
+  const visible = days.length > 31 ? days.slice(-31) : days;
+  const max = Math.max(...visible.map((day) => day.sales), 1);
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <CalendarDays className="h-4 w-4 text-primary" /> Evoluci?n de ventas
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {visible.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">Sin ventas en el per?odo.</p>
+        ) : (
+          <div className="flex h-48 items-end gap-1 overflow-x-auto border-b border-border px-1 pb-2">
+            {visible.map((day) => (
+              <div key={day.date} className="flex h-full min-w-[8px] flex-1 flex-col items-center justify-end gap-1" title={`${format(new Date(`${day.date}T12:00:00`), "dd/MM")}: ${money(day.sales)}`}>
+                <div
+                  className="w-full max-w-8 rounded-t-sm bg-emerald-500/80"
+                  style={{ height: `${Math.max(2, (day.sales / max) * 100)}%` }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
+          <span>{visible[0] ? format(new Date(`${visible[0].date}T12:00:00`), "dd/MM") : ""}</span>
+          <span>{visible[visible.length - 1] ? format(new Date(`${visible[visible.length - 1].date}T12:00:00`), "dd/MM") : ""}</span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function ReportDashboard() {
   const today = new Date();
   const [from, setFrom] = useState(() => toInputDate(startOfMonth(today)));
@@ -240,7 +276,7 @@ export default function ReportDashboard() {
     setError(null);
 
     Promise.all([
-      getDailyReportAction(start, end),
+      getReportOverviewAction(start, end),
       getRankingsAction(end.getFullYear(), end.getMonth() + 1, 8),
     ])
       .then(([reportResult, rankingResult]) => {
@@ -273,7 +309,7 @@ export default function ReportDashboard() {
   const stockOut = report?.stockActivity?.outs.reduce((total, item) => total + Number(item.quantity), 0) ?? 0;
   const stockIn = report?.stockActivity?.ins.reduce((total, item) => total + Number(item.quantity), 0) ?? 0;
 
-  const salesHref = `/ventas?${new URLSearchParams({
+  const salesHref = `/searchBill?${new URLSearchParams({
     from,
     to,
     showAll: "true",
@@ -340,6 +376,8 @@ export default function ReportDashboard() {
             <MetricCard label="Descuentos" value={money(report.totalDiscounts)} hint="Aplicados en el período" icon={Package} tone="amber" />
             <MetricCard label="Devoluciones" value={money(report.totalReturns)} hint={`${report.returnCount} operaciones`} icon={RotateCcw} tone="red" />
           </div>
+
+          <TrendChart days={report.days} />
 
           <div className="grid gap-4 lg:grid-cols-3">
             <PaymentChart methods={report.paymentMethods} />

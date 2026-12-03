@@ -16,7 +16,7 @@ const RootMenu = () => {
             <FileText className="w-16 h-16" strokeWidth={1.5} />
           </MenuCard>
 
-          <MenuCard url="/ventas" title="Ventas">
+          <MenuCard url="/searchBill" title="Ventas">
             <Receipt className="w-16 h-16" strokeWidth={1.5} />
           </MenuCard>
           

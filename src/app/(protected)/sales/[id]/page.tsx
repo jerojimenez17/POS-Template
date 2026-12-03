@@ -22,7 +22,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
     return (
       <div className="flex flex-col items-center justify-center h-[50vh] space-y-4">
         <h2 className="text-2xl font-bold">Venta no encontrada</h2>
-        <Link href="/ventas" className="text-blue-500 hover:underline flex items-center gap-1">
+        <Link href="/searchBill" className="text-blue-500 hover:underline flex items-center gap-1">
           <ArrowLeft className="h-4 w-4" /> Volver a ventas
         </Link>
       </div>
@@ -51,7 +51,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
 
   return (
     <div className="container mx-auto px-4 py-6 md:py-8 max-w-7xl h-full flex flex-col">
-      <Link href="/ventas" className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 flex items-center gap-1 transition-colors w-fit mb-4 text-sm font-medium">
+      <Link href="/searchBill" className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 flex items-center gap-1 transition-colors w-fit mb-4 text-sm font-medium">
         <ArrowLeft className="h-4 w-4" /> Volver a ventas
       </Link>
 

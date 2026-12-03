@@ -124,7 +124,7 @@ const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
       to: format(endDate, "yyyy-MM-dd"),
       showAll: "true",
     });
-    router.push(`/ventas?${params.toString()}`);
+    router.push(`/searchBill?${params.toString()}`);
   };
 
   const retry = () => setRefreshToggle((previous) => previous + 1);
