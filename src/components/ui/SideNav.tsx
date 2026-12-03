@@ -43,12 +43,22 @@ const navGroups: NavGroup[] = [
     items: [
       { label: "Facturar", href: "/newBill", icon: <FileText className="h-5 w-5" /> },
       { label: "Ventas", href: "/ventas", icon: <Receipt className="h-5 w-5" /> },
-      { label: "Stock", href: "/stock/productDashboard", icon: <Package className="h-5 w-5" /> },
+      { label: "Caja", href: "/cashRegister", icon: <Calculator className="h-5 w-5" /> },
       { label: "Fichero", href: "/account-ledger", icon: <BookOpen className="h-5 w-5" /> },
       { label: "Clientes", href: "/clients", icon: <Contact className="h-5 w-5" /> },
-      { label: "Caja", href: "/cashRegister", icon: <Calculator className="h-5 w-5" /> },
-      { label: "Reportes", href: "/report", icon: <BarChart3 className="h-5 w-5" /> },
+    ],
+  },
+  {
+    label: "Inventario",
+    items: [
+      { label: "Stock", href: "/stock/productDashboard", icon: <Package className="h-5 w-5" /> },
       { label: "Catálogo", icon: <LayoutGrid className="h-5 w-5" /> },
+    ],
+  },
+  {
+    label: "Análisis",
+    items: [
+      { label: "Reportes", href: "/report", icon: <BarChart3 className="h-5 w-5" /> },
     ],
   },
   {

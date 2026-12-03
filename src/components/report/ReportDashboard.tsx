@@ -99,7 +99,7 @@ function PaymentChart({ methods }: { methods: Record<string, number> }) {
       </CardHeader>
       <CardContent>
         {entries.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">No hay ventas en el per?odo.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">No hay ventas en el período.</p>
         ) : (
           <div className="flex h-52 items-end gap-3 overflow-x-auto border-b border-border px-1 pb-3">
             {entries.map(([method, value]) => (
@@ -143,7 +143,7 @@ function FiscalSplit({
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
-          <Receipt className="h-4 w-4 text-primary" /> Facturaci?n del per?odo
+          <Receipt className="h-4 w-4 text-primary" /> Facturación del período
         </CardTitle>
       </CardHeader>
       <CardContent>
