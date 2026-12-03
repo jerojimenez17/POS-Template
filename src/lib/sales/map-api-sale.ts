@@ -26,6 +26,7 @@ export type ApiSale = {
   discount_percentage: string;
   discount_amount: string;
   seller: string | null;
+  seller_name: string | null;
   client_id: string | null;
   client_name: string | null;
   client_iva_condition: string | null;
@@ -46,6 +47,22 @@ export type ApiSale = {
 export function mapApiSaleToBillState(sale: ApiSale): BillState {
   const total = Number(sale.total);
   const discountAmount = Number(sale.discount_amount);
+  const rawCae = sale.cae
+    ? {
+        ...sale.cae,
+        nroComprobante:
+          sale.invoice_number ??
+          (sale.cae.nroComprobante as number | string | undefined) ??
+          0,
+        ptoVenta:
+          sale.invoice_point_of_sale ??
+          (sale.cae.ptoVenta as number | string | undefined),
+        vencimiento:
+          (sale.cae.vencimiento as string | undefined) ??
+          (sale.cae.CAEFchVto as string | undefined) ??
+          "",
+      }
+    : null;
   return mapOrderToBillState({
     id: sale.id,
     date: new Date(sale.date),
@@ -53,6 +70,7 @@ export function mapApiSaleToBillState(sale: ApiSale): BillState {
     status: sale.status,
     paidStatus: sale.paid_status,
     seller: sale.seller,
+    sellerName: sale.seller_name ?? undefined,
     paymentMethod: sale.payment_method,
     paymentMethod2: sale.payment_method2,
     totalMethod2:
@@ -64,7 +82,7 @@ export function mapApiSaleToBillState(sale: ApiSale): BillState {
     clientIvaCondition: sale.client_iva_condition,
     clientDocumentType: sale.client_document_type,
     clientDocumentNumber: sale.client_document_number,
-    CAE: sale.cae,
+    CAE: rawCae,
     billType: sale.bill_type,
     afipVoucherType: sale.afip_voucher_type,
     invoiceNumber: sale.invoice_number,

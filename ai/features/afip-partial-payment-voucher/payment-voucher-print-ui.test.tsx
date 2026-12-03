@@ -112,7 +112,10 @@ describe("payment voucher recipient printing", () => {
     fireEvent.click(screen.getByRole("button", { name: /print.*invoice|print.*voucher|imprimir/i }));
 
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    expect(String(write.mock.calls[0]?.[0])).toContain("Condición IVA: Consumidor Final");
+    const printedHtml = String(write.mock.calls[0]?.[0]);
+    expect(printedHtml).toContain("Cond. IVA:");
+    expect(printedHtml).toContain("Consumidor Final");
+    expect(printedHtml).toContain("A CONSUMIDOR FINAL");
   });
 
   it("prints the authorized PtoVta/CbteDesde using the /newBill invoice-number format", async () => {
@@ -124,8 +127,8 @@ describe("payment voucher recipient printing", () => {
       afipVoucherType: 11,
       total: 123,
       cae: "12345678901234",
-      pointOfSale: 7, // PtoVta returned with the authorization
-      invoiceNumber: 42, // CbteDesde returned with the authorization
+      pointOfSale: 7,
+      invoiceNumber: 42,
       issuedAt: new Date("2026-11-18T12:00:00.000Z"),
       sequencePreview: 1,
       recipient: {
@@ -147,7 +150,8 @@ describe("payment voucher recipient printing", () => {
     const printedHtml = String(write.mock.calls[0]?.[0]);
     const formattedAuthorizedNumber = formatInvoiceNumberFull(42, 7);
     expect(formattedAuthorizedNumber).toBe("007-0042");
-    expect(printedHtml).toContain(`Factura ${formattedAuthorizedNumber}`);
+    expect(printedHtml).toContain("Factura C");
+    expect(printedHtml).toContain(formattedAuthorizedNumber);
     expect(printedHtml).not.toContain("00007-00000042");
     expect(printedHtml).not.toContain("00001-00000001");
     expect(printPaymentVoucherAction).toHaveBeenCalledWith({ cashMovementId: "movement-row-id-1" });

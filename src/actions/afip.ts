@@ -3,6 +3,8 @@
 import { auth } from "@/auth";
 import { UserRole } from "@/lib/roles";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { revalidateTag } from "next/cache";
+import { CACHE_TAGS } from "@/lib/cache-tags";
 import type { AuthorizedFiscalSnapshotV1 } from "@/services/afip/credit-note";
 
 export type AfipVoucherOperationResult =
@@ -124,6 +126,9 @@ export const createAfipVoucherAction = async (
         point_of_sale: pointOfSale,
       },
     });
+    revalidateTag(CACHE_TAGS.SALES, "max");
+    revalidateTag(CACHE_TAGS.ORDERS, "max");
+    revalidateTag(CACHE_TAGS.ARCA, "max");
     if (invoice.status === "PENDING") {
       return preIssueError(
         "La factura qued? pendiente de confirmaci?n en AFIP. Reintent? consultar el estado antes de emitir otra.",

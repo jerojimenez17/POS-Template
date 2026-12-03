@@ -33,6 +33,7 @@ describe("SaleDetailActions", () => {
 
     expect(screen.getByText("012-0042")).toBeInTheDocument();
     expect(screen.getByText("12345678901234")).toBeInTheDocument();
+    expect(screen.getByText("15/10/2026")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir" })).toBeInTheDocument();
   });
 

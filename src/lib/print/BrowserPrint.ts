@@ -1,5 +1,7 @@
 import { formatInvoiceNumberFull, getBillTypeDisplay, normalizeBillType } from "@/lib/utils/bill-type";
 import { buildReceiptClientData, getDocumentPrintKind, type DocumentPrintKind } from "./receipt-data";
+import { buildFiscalCategoryLines, buildFiscalPrintTax } from "./fiscal";
+import { formatCaeVencimiento } from "@/lib/utils/cae-date";
 
 
 export const ESCPOS = {
@@ -103,6 +105,29 @@ function sanitize(text: string): string {
     .replace(/[^\x20-\x7E]/g, "");
 }
 
+function formatThermalMoney(value: number): string {
+  return `$${new Intl.NumberFormat("es-AR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value)}`;
+}
+
+function wrapThermalText(text: string, width: number = THERMAL_WIDTH): string[] {
+  const words = sanitize(text).split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    if (current.length + word.length + (current ? 1 : 0) > width) {
+      if (current) lines.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 export function generateThermalReceipt(data: ThermalReceiptData): string {
   const lines: string[] = [];
   
@@ -110,6 +135,22 @@ export function generateThermalReceipt(data: ThermalReceiptData): string {
   const isCreditNote = data.documentKind === "credit-note" || getDocumentPrintKind(data.cae?.cae, data.billType) === "credit-note";
   const billTypeDisplay = getBillTypeDisplay(data.billType, data.cae?.cae);
   const isAFIPInvoice = !isPresupuesto && (isCreditNote || getDocumentPrintKind(data.cae?.cae, data.billType) === "official-invoice");
+  const isFiscalInvoice = isAFIPInvoice && !isCreditNote;
+  const fiscalTax = isFiscalInvoice
+    ? buildFiscalPrintTax({
+        billType: data.billType,
+        clientIvaCondition: data.clientIvaCondition,
+        total: data.total,
+      })
+    : undefined;
+  const fiscalCategoryLines = fiscalTax
+    ? buildFiscalCategoryLines(fiscalTax, {
+        billTypeLabel: billTypeDisplay,
+        pointOfSale: data.pointOfSale ?? data.cae?.ptoVenta,
+        invoiceNumber: data.invoiceNumber,
+        date: data.date,
+      })
+    : [];
   
   lines.push(ESCPOS.INIT);
   lines.push(ESCPOS.ALIGN_CENTER);
@@ -162,6 +203,11 @@ export function generateThermalReceipt(data: ThermalReceiptData): string {
   }
   
   lines.push(formatLine("Tipo:", billTypeDisplay));
+  if (fiscalTax) {
+    lines.push(ESCPOS.ALIGN_CENTER);
+    for (const line of fiscalCategoryLines) lines.push(line);
+    lines.push(ESCPOS.ALIGN_LEFT);
+  }
   if (isCreditNote && data.originalAssociation) {
     lines.push(ESCPOS.LINE_FEED);
     lines.push("COMPROBANTE ORIGINAL ASOCIADO");
@@ -190,11 +236,8 @@ export function generateThermalReceipt(data: ThermalReceiptData): string {
   lines.push(ESCPOS.ALIGN_LEFT);
   
   for (const p of data.products) {
-    const desc = sanitize(p.description).slice(0, 20);
-    const qty = "x" + p.amount;
-    const price = "$" + p.subtotal.toFixed(2);
-    lines.push(desc);
-    lines.push(formatLine(qty + " x $" + p.unitPrice.toFixed(2), price));
+    const desc = sanitize(p.description).slice(0, 24);
+    lines.push(formatLine(desc, `${formatThermalMoney(p.unitPrice)} x ${p.amount}`));
   }
   
   lines.push(divider());
@@ -203,6 +246,19 @@ export function generateThermalReceipt(data: ThermalReceiptData): string {
   
   if (data.discount && data.discount > 0 && data.discountAmount) {
     lines.push(formatLine("Desc(" + data.discount + "%):", "-$" + data.discountAmount.toFixed(2)));
+  }
+
+  if (fiscalTax?.showIvaBreakdown) {
+    lines.push(formatLine("TOT. NETO SIN IVA:", "$" + fiscalTax.net.toFixed(2)));
+    for (const group of fiscalTax.ivaGroups) {
+      lines.push(formatLine(`SUBTOT. ${group.rate}%:`, "$" + group.base.toFixed(2)));
+      lines.push(formatLine(`IVA ${group.rate}%:`, "$" + group.amount.toFixed(2)));
+    }
+  } else if (fiscalTax?.isExempt) {
+    lines.push(formatLine("EXENTO:", "$" + fiscalTax.exempt.toFixed(2)));
+  } else if (fiscalTax && fiscalTax.ivaContained > 0) {
+    lines.push(formatLine("IVA Contenido:", "$" + fiscalTax.ivaContained.toFixed(2)));
+    lines.push(formatLine("Otros Imp. Nac.:", "$" + fiscalTax.otherTaxes.toFixed(2)));
   }
   
   lines.push(ESCPOS.ALIGN_CENTER);
@@ -215,13 +271,20 @@ export function generateThermalReceipt(data: ThermalReceiptData): string {
   lines.push(divider("="));
   lines.push(ESCPOS.LINE_FEED);
   
+  if (fiscalTax) {
+    for (const legend of fiscalTax.legends) {
+      lines.push(...wrapThermalText(legend));
+    }
+    if (fiscalTax.legends.length > 0) lines.push(ESCPOS.LINE_FEED);
+  }
+
   if (isOfficialInvoice) {
     lines.push(ESCPOS.BOLD_ON);
     lines.push(isCreditNote ? "** NOTA DE CREDITO AUTORIZADA **" : "** COMPROBANTE AUTORIZADO **");
     lines.push(ESCPOS.BOLD_OFF);
     lines.push(ESCPOS.LINE_FEED);
     lines.push(formatLine("CAE:", data.cae?.cae ?? ""));
-    lines.push(formatLine("Vto:", data.cae?.vencimiento ?? ""));
+    lines.push(formatLine("Vto:", formatCaeVencimiento(data.cae?.vencimiento)));
     lines.push(ESCPOS.LINE_FEED);
     lines.push("Verifique en: www.afip.gob.ar");
     lines.push(ESCPOS.LINE_FEED);
@@ -244,14 +307,39 @@ export function buildThermalPrintHTML(data: ThermalReceiptData, qrDataUrl: strin
   const dateStr = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" }).format(data.date);
   const isPresupuesto = normalizeBillType(data.billType) === "Presupuesto";
   const billTypeDisplay = getBillTypeDisplay(data.billType, data.cae?.cae);
-  const isAFIPInvoice = !isPresupuesto && (data.documentKind === "credit-note" || getDocumentPrintKind(data.cae?.cae, data.billType) === "official-invoice" || getDocumentPrintKind(data.cae?.cae, data.billType) === "credit-note");
+  const isCreditNote = data.documentKind === "credit-note" || getDocumentPrintKind(data.cae?.cae, data.billType) === "credit-note";
+  const isAFIPInvoice = !isPresupuesto && (isCreditNote || getDocumentPrintKind(data.cae?.cae, data.billType) === "official-invoice");
+  const isFiscalInvoice = isAFIPInvoice && !isCreditNote;
+  const fiscalTax = isFiscalInvoice
+    ? buildFiscalPrintTax({
+        billType: data.billType,
+        clientIvaCondition: data.clientIvaCondition,
+        total: data.total,
+      })
+    : undefined;
+  const fiscalCategoryLines = fiscalTax
+    ? buildFiscalCategoryLines(fiscalTax, {
+        billTypeLabel: billTypeDisplay,
+        pointOfSale: data.pointOfSale ?? data.cae?.ptoVenta,
+        invoiceNumber: data.invoiceNumber,
+        date: data.date,
+      })
+    : [];
+  const taxRowsHtml = fiscalTax?.showIvaBreakdown
+    ? `<div class="total-row"><span>TOT. NETO SIN IVA:</span><span>$${fiscalTax.net.toFixed(2)}</span></div>
+       ${fiscalTax.ivaGroups.map((group) => `<div class="total-row"><span>SUBTOT. ${group.rate}%:</span><span>$${group.base.toFixed(2)}</span></div><div class="total-row"><span>IVA ${group.rate}%:</span><span>$${group.amount.toFixed(2)}</span></div>`).join("")}`
+    : fiscalTax?.isExempt
+      ? `<div class="total-row"><span>EXENTO:</span><span>$${fiscalTax.exempt.toFixed(2)}</span></div>`
+      : fiscalTax && fiscalTax.ivaContained > 0
+        ? `<div class="total-row"><span>IVA Contenido:</span><span>$${fiscalTax.ivaContained.toFixed(2)}</span></div><div class="total-row"><span>Otros Imp. Nac. Indirectos:</span><span>$${fiscalTax.otherTaxes.toFixed(2)}</span></div>`
+        : "";
   const invoiceNum = isAFIPInvoice ? formatInvoiceNumberFull(data.invoiceNumber, data.pointOfSale ?? data.cae?.ptoVenta) : "";
   const client = buildReceiptClientData({ name: data.client, ivaCondition: data.clientIvaCondition, documentType: data.documentType === "CUIT" || data.documentType === "DNI" ? data.documentType : null, documentNumber: data.clientDocumentNumber });
 
   const productsHtml = data.products.map(p => `
     <div class="product-row">
       <div class="product-desc">${sanitize(p.description)}</div>
-      <div class="product-price">x${p.amount} $${p.unitPrice.toFixed(2)}</div>
+      <div class="product-price">${formatThermalMoney(p.unitPrice)} x ${p.amount}</div>
       <div class="product-sum">$${p.subtotal.toFixed(2)}</div>
     </div>
   `).join("");
@@ -271,6 +359,8 @@ export function buildThermalPrintHTML(data: ThermalReceiptData, qrDataUrl: strin
       .business-info { font-size: 11px; color: #444; }
       .info-row { display: flex; justify-content: space-between; margin-bottom: 1mm; font-size: 12px; }
       .info-label { font-weight: 600; }
+      .receiver-legend { text-align: center; font-weight: 700; font-size: 11px; letter-spacing: 0.4px; margin: 2mm 0; }
+      .fiscal-notes { margin-top: 3mm; font-size: 10px; line-height: 1.35; text-align: center; }
       .divider { border-top: 1px solid #ccc; margin: 3mm 0; }
       .section-title { text-align: center; font-weight: 700; font-size: 12px; letter-spacing: 1px; margin-bottom: 3mm; }
       .products { width: 100%; margin-bottom: 3mm; }
@@ -303,6 +393,7 @@ export function buildThermalPrintHTML(data: ThermalReceiptData, qrDataUrl: strin
         <div class="info-row"><span class="info-label">Fecha:</span><span>${dateStr}</span></div>
         ${invoiceNum ? `<div class="info-row"><span class="info-label">Nro:</span><span>${invoiceNum}</span></div>` : ''}
         <div class="info-row"><span class="info-label">Tipo:</span><span>${billTypeDisplay}</span></div>
+        ${fiscalCategoryLines.length > 0 ? `<div class="receiver-legend">${fiscalCategoryLines.map((line) => `<div>${escapeThermalHtml(line)}</div>`).join("")}</div>` : ''}
         
          ${isAFIPInvoice && (client.name || client.ivaCondition || (client.documentType && client.documentNumber)) ? `
            <div class="divider"></div>
@@ -331,14 +422,19 @@ export function buildThermalPrintHTML(data: ThermalReceiptData, qrDataUrl: strin
           ${data.discount ? `
             <div class="total-row"><span>Desc(${data.discount}%):</span><span>-$${data.discountAmount?.toFixed(2)}</span></div>
           ` : ''}
+          ${taxRowsHtml}
           <div class="total-row grand"><span>TOTAL:</span><span>$${data.total.toFixed(2)}</span></div>
         </div>
+
+        ${fiscalTax && fiscalTax.legends.length > 0
+          ? `<div class="fiscal-notes">${fiscalTax.legends.map((legend) => `<div>${escapeThermalHtml(legend)}</div>`).join("")}</div>`
+          : ''}
 
         ${isAFIPInvoice ? `
           <div class="cae-section">
             <div class="cae-title">COMPROBANTE AUTORIZADO</div>
             <div class="cae-text"><b>CAE:</b> ${data.cae?.cae ?? ""}</div>
-            <div class="cae-text"><b>Vto:</b> ${data.cae?.vencimiento ?? ""}</div>
+            <div class="cae-text"><b>Vto:</b> ${escapeThermalHtml(formatCaeVencimiento(data.cae?.vencimiento))}</div>
             <div style="font-size: 10px; margin-top: 2px;">Verifique en: www.afip.gob.ar</div>
           </div>
         ` : ''}

@@ -17,6 +17,7 @@ import {
   type ThermalReceiptData,
 } from "@/lib/print";
 import { getOrderForPrint, type OrderPrintData } from "@/actions/orders";
+import { getSellerPrintName } from "@/lib/print/seller";
 
 interface Props {
   orderId: string;
@@ -46,7 +47,7 @@ export default function PrintRowButton({ orderId, billingInfo }: Props) {
         date: new Date(order.date),
         documentType: "DNI",
         billType,
-        seller: order.seller || "",
+        seller: getSellerPrintName({ seller: order.seller }),
         paidMethod: order.paymentMethod || "Efectivo",
         client: order.client?.name || undefined,
         clientIvaCondition: order.clientIvaCondition || undefined,

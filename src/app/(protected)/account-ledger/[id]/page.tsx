@@ -36,7 +36,7 @@ import PrintOrderButton from "./PrintOrderButton";
 import { LocalDate } from "@/components/ui/LocalDate";
 import { PaymentVoucherRowActionClient } from "@/components/account-ledger/PaymentVoucherRowActionClient";
 import { PaymentVoucherClientEditDialog, type ClientFiscalData } from "@/components/account-ledger/PaymentVoucherClientEditDialog";
-import { toWholePesos } from "@/lib/money";
+import { toSignedWholePesos, toWholePesos } from "@/lib/money";
 
 type ApiClient = {
   id: string;
@@ -223,7 +223,7 @@ export default async function AccountLedgerDetailPage({
     fiscalDocumentNumber: order.client.fiscalDocumentNumber ?? null,
   } : null;
 
-  const orderTotalPesos = toWholePesos(order.total);
+  const orderTotalPesos = toSignedWholePesos(order.total);
   const paymentAmounts = order.cashMovements.map((payment) => ({
     payment,
     pesos: toWholePesos(payment.total),
@@ -252,13 +252,19 @@ export default async function AccountLedgerDetailPage({
     ? orderTotalPesos - totalPaidPesos
     : null;
   const balanceIsValid = remainingCandidate !== null
-    && Number.isSafeInteger(remainingCandidate)
-    && remainingCandidate >= 0;
+    && Number.isSafeInteger(remainingCandidate);
   const remainingBalancePesos = balanceIsValid ? remainingCandidate : null;
   const remainingBalance = remainingBalancePesos;
   const discountAmountPesos = toWholePesos(order.discountAmount);
+  const subtotalPesos = toSignedWholePesos(
+    order.items.reduce((sum, item) => sum + item.subTotal, 0),
+  );
   const formatOptionalPesos = (pesos: number | null): string =>
-    pesos === null ? "No disponible" : formatPesos(pesos);
+    pesos === null
+      ? "No disponible"
+      : `${pesos < 0 ? "-" : ""}$${formatPesos(Math.abs(pesos))}`;
+  const formatNegativeOptionalPesos = (pesos: number | null): string =>
+    pesos === null ? "No disponible" : `-$${formatPesos(Math.abs(pesos))}`;
   const getStatusBadge = (status: string, paidStatus: string) => {
     if (status === "pendiente") {
       return (
@@ -474,6 +480,8 @@ export default async function AccountLedgerDetailPage({
                             ? payment.paymentVoucher.attempts[0]?.billType
                             : undefined}
                           configuredPtoVentas={configuredPtoVentas}
+                          businessName={session.user.businessName || "Mi Comercio"}
+                          sellerName={session.user.name || "Vendedor"}
                         />
                       )}
                     </div>
@@ -492,8 +500,8 @@ export default async function AccountLedgerDetailPage({
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Total Orden</span>
-                <span className="font-medium">${formatOptionalPesos(orderTotalIsValid ? orderTotalPesos : null)}</span>
+                <span className="text-muted-foreground">Subtotal</span>
+                <span className="font-medium">{formatOptionalPesos(subtotalPesos)}</span>
               </div>
               {order.discountPercentage > 0 ? (
                 <div className="flex justify-between text-sm">
@@ -511,16 +519,24 @@ export default async function AccountLedgerDetailPage({
                 </div>
               )}
               <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Total</span>
+                <span className="font-medium">{formatOptionalPesos(orderTotalPesos)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Pagado</span>
                 <span className="font-medium text-green-600">
-                  -${formatOptionalPesos(totalPaidPesos)}
+                  {formatNegativeOptionalPesos(totalPaidPesos)}
                 </span>
               </div>
               <Separator />
               <div className="flex justify-between">
-                <span className="font-semibold">Saldo Pendiente</span>
+                <span className="font-semibold">
+                  {remainingBalancePesos !== null && remainingBalancePesos < 0
+                    ? "Saldo a favor"
+                    : "Saldo Pendiente"}
+                </span>
                 <span className="text-xl font-bold text-primary">
-                  ${formatOptionalPesos(remainingBalancePesos)}
+                  {formatOptionalPesos(remainingBalancePesos)}
                 </span>
               </div>
             </div>

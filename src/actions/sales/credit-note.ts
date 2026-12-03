@@ -3,6 +3,8 @@
 import { auth } from "@/auth";
 import { UserRole } from "@/lib/roles";
 import { ApiRequestError, apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { revalidateTag } from "next/cache";
+import { CACHE_TAGS } from "@/lib/cache-tags";
 import { z } from "zod";
 
 const inputSchema = z
@@ -127,6 +129,10 @@ export async function createCreditNoteAction(
           : {}),
       },
     });
+    revalidateTag(CACHE_TAGS.SALES, "max");
+    revalidateTag(CACHE_TAGS.ORDERS, "max");
+    revalidateTag(CACHE_TAGS.CLIENTS, "max");
+    revalidateTag(CACHE_TAGS.ARCA, "max");
     return {
       success: true,
       data: {

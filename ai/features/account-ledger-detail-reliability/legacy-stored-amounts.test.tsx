@@ -169,7 +169,7 @@ describe("account-ledger detail with legacy stored amounts", () => {
   it("normalizes a legacy order total to the nearest whole peso for the detail and form", async () => {
     await renderDetail({ total: 10.49 });
 
-    const totalText = screen.getByText("Total Orden").parentElement?.textContent;
+    const totalText = screen.getByText("Total").parentElement?.textContent;
     const remainingText = screen.getByText("Saldo Pendiente").parentElement?.textContent;
     expect(totalText?.endsWith("$10")).toBe(true);
     expect(remainingText?.endsWith("$10")).toBe(true);
@@ -180,10 +180,20 @@ describe("account-ledger detail with legacy stored amounts", () => {
   it("rounds a legacy order total of 10.005 to 10 whole pesos", async () => {
     await renderDetail({ total: 10.005 });
 
-    expect(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$10")).toBe(true);
+    expect(screen.getByText("Total").parentElement?.textContent?.endsWith("$10")).toBe(true);
     expect(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$10")).toBe(true);
     expect(mocks.addPaymentForm).toHaveBeenCalledWith(expect.objectContaining({ remainingBalance: 10 }));
     expect(screen.getByRole("form", { name: "Add payment form" })).toBeInTheDocument();
+  });
+
+  it("shows a negative exchange order as a client credit instead of an invalid balance", async () => {
+    await renderDetail({ total: -2400 });
+
+    const totalText = screen.getByText("Total").parentElement?.textContent;
+    const creditText = screen.getByText("Saldo a favor").parentElement?.textContent;
+    expect(totalText?.endsWith("-$2.400")).toBe(true);
+    expect(creditText?.endsWith("-$2.400")).toBe(true);
+    expect(screen.queryByText(/importes inv?lidos|importes inv?lidos/i)).not.toBeInTheDocument();
   });
 
   it("rounds a legacy 10.005 cash movement before deriving the remaining balance", async () => {

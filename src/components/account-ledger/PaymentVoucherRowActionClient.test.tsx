@@ -31,7 +31,7 @@ vi.mock("@/actions/payment-voucher", () => ({
 describe("PaymentVoucherRowActionClient QR code loading", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    qrToDataURL.mockResolvedValue("data:image/png;base64,qr-image");
+    qrToDataURL.mockResolvedValue("data:image/png;base64,cXItaW1hZ2U=");
     printPaymentVoucherAction.mockResolvedValue({
       billType: "Factura B",
       fiscalSnapshot: {},
@@ -86,7 +86,9 @@ describe("PaymentVoucherRowActionClient QR code loading", () => {
     await waitFor(() => {
       expect(qrModuleEvaluated).toHaveBeenCalledTimes(1);
       expect(qrToDataURL).toHaveBeenCalledWith("voucher-qr-data");
-      expect(popup.document.write).toHaveBeenCalledWith(expect.stringContaining("data:image/png;base64,qr-image"));
+      expect(popup.document.write).toHaveBeenCalledWith(expect.stringContaining("data:image/png;base64,cXItaW1hZ2U="));
+      expect(popup.document.write).toHaveBeenCalledWith(expect.stringContaining("A CONSUMIDOR FINAL"));
+      expect(popup.document.write).toHaveBeenCalledWith(expect.stringContaining("IVA Contenido"));
     });
     expect(printPaymentVoucherAction).toHaveBeenCalledWith({ cashMovementId: "movement-1" });
     expect(qrModuleLoadsAtRender).toBe(0);

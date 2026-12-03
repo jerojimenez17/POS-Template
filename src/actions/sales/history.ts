@@ -14,7 +14,7 @@ type OrderWithItems = Order & { items: OrderItem[] };
 
 export function mapOrderToBillState(order: OrderWithItems & Record<string, unknown>): BillState {
   const metadata = order as OrderWithItems & {
-    billType?: string; afipVoucherType?: number; invoiceNumber?: number; invoicePointOfSale?: number; invoiceIssuedAt?: Date; fiscalSnapshot?: unknown;
+    billType?: string; afipVoucherType?: number; invoiceNumber?: number; invoicePointOfSale?: number; invoiceIssuedAt?: Date; fiscalSnapshot?: unknown; sellerName?: string;
     saleReturns?: Array<Record<string, unknown>>; returns?: Array<Record<string, unknown>>;
   };
   const returnRows = metadata.saleReturns ?? metadata.returns;
@@ -126,6 +126,7 @@ export function mapOrderToBillState(order: OrderWithItems & Record<string, unkno
     client: order.client?.name || undefined,
     clientId: order.clientId || undefined,
     seller: order.seller || "",
+    sellerName: metadata.sellerName,
     discount: order.discountPercentage,
     date: order.date,
     typeDocument: clientDocumentType || "",

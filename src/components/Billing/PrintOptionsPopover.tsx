@@ -14,6 +14,7 @@ import { printThermalReceipt, exportToPDF, type ThermalReceiptData, buildPDFHTML
 import QRCode from "qrcode";
 import { getBillTypeDisplay } from "@/lib/utils/bill-type";
 import { buildReceiptBusinessInfo, type ReceiptBusinessInfo } from "@/lib/print/receipt-data";
+import { getSellerPrintName } from "@/lib/print/seller";
 import { useState, useEffect } from "react";
 
 interface PrintOptionsPopoverProps {
@@ -59,10 +60,10 @@ export default function PrintOptionsPopover({
     date: sale.date || new Date(),
     documentType: sale.clientDocumentType || sale.typeDocument,
     billType: billTypeDisplay,
-    seller: sale.seller || session?.user?.email || "",
+    seller: getSellerPrintName({ sellerName: sale.sellerName, seller: sale.seller, sessionName: session?.user?.name }),
     paidMethod: sale.paidMethod || "Efectivo",
     client: sale.client,
-    clientIvaCondition: sale.clientIvaCondition,
+    clientIvaCondition: sale.clientIvaCondition || sale.IVACondition,
     clientDocumentNumber: sale.clientDocumentNumber,
     products: sale.products.map((p) => ({
       description: p.description,

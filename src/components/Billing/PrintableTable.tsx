@@ -18,6 +18,8 @@ import { formatInvoiceNumberFull, getBillTypeDisplay, normalizeBillType } from "
 import QRCode from "qrcode";
 import CAE from "@/models/CAE";
 import { buildReceiptBusinessInfo } from "@/lib/print/receipt-data";
+import { getSellerPrintName } from "@/lib/print/seller";
+import { formatCaeVencimiento } from "@/lib/utils/cae-date";
 import PriceEditInput from "./PriceEditInput";
 import DiscountControl from "./DiscountControl";
 import { useFeatures } from "@/hooks/useFeatures";
@@ -204,10 +206,10 @@ const PrintableTable = ({
       date: effectiveState.date || new Date(),
        documentType: effectiveState.clientDocumentType || effectiveState.typeDocument,
       billType: billTypeDisplay,
-      seller: effectiveState.seller || session?.user?.email || "",
+      seller: getSellerPrintName({ sellerName: effectiveState.sellerName, seller: effectiveState.seller, sessionName: session?.user?.name }),
       paidMethod: effectiveState.paidMethod || "Efectivo",
       client: effectiveState.client,
-      clientIvaCondition: effectiveState.clientIvaCondition,
+      clientIvaCondition: effectiveState.clientIvaCondition || effectiveState.IVACondition,
       clientDocumentNumber: effectiveState.clientDocumentNumber,
       products: effectiveState.products.map((p) => ({
         description: p.description,
@@ -572,7 +574,7 @@ const PrintableTable = ({
                   <span className="font-bold text-gray-700">CAE:</span> <span className="text-[13px]">{displayBannerCae.CAE}</span>
               </p>
               <p className="mb-3">
-                <span className="font-bold text-gray-700">Vencimiento:</span> <span className="text-[13px]">{displayBannerCae.vencimiento}</span>
+                <span className="font-bold text-gray-700">Vencimiento:</span> <span className="text-[13px]">{formatCaeVencimiento(displayBannerCae.vencimiento)}</span>
               </p>
               <div className="w-full h-px bg-gray-200 my-2 mx-auto max-w-[200px]"></div>
               <p className="text-[9px] leading-tight italic text-gray-500 max-w-[300px] mx-auto">

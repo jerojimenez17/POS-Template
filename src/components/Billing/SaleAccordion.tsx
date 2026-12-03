@@ -151,15 +151,16 @@ const SaleAccordion = ({ sale, session, qzTrayEnabled }: props) => {
 
           {isInvoiced ? (
             ncBlockedReason ? (
-              <button
-                type="button"
-                disabled
-                title={ncBlockedReason}
-                aria-label={ncBlockedReason}
-                className="cursor-not-allowed p-1.5 rounded-md text-gray-300 dark:text-gray-600"
-              >
-                <Ban className="h-4 w-4" />
-              </button>
+              <span title={ncBlockedReason}>
+                <button
+                  type="button"
+                  disabled
+                  aria-label={ncBlockedReason}
+                  className="cursor-not-allowed p-1.5 rounded-md text-gray-300 dark:text-gray-600"
+                >
+                  <Ban className="h-4 w-4" />
+                </button>
+              </span>
             ) : (
               <CreditNoteButton
                 variant="icon"

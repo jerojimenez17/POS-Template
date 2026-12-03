@@ -136,7 +136,7 @@ describe("account-ledger detail server page", () => {
     expect.soft(amountInput).toHaveAttribute("max", "9");
     expect.soft(screen.queryByText(/Se registrará \$9(?:\D|$)/)).not.toBeNull();
     expect
-      .soft(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$10"))
+      .soft(screen.getByText("Total").parentElement?.textContent?.endsWith("$10"))
       .toBe(true);
     expect
       .soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$9"))
@@ -182,7 +182,7 @@ describe("account-ledger detail server page", () => {
       .soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$0"))
       .toBe(true);
     expect
-      .soft(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$11"))
+      .soft(screen.getByText("Total").parentElement?.textContent?.endsWith("$11"))
       .toBe(true);
     const paidSummaryLabel = screen
       .getAllByText("Pagado")

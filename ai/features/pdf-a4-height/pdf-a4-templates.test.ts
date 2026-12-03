@@ -108,7 +108,7 @@ describe("pdf-templates — AC3 .pdf-page A4 dimensions", () => {
   });
   it(".pdf-page last element should not force extra blank break (no empty trailing .pdf-page)", () => {
     const html = buildPDFHTML(baseReceipt());
-    // BuildPDF today creates 2 .pdf-page for 1 product (table + totals). Last page must contain totals, not be empty
+    // Summary (totals, legends and CAE) must be on the final page
     expect(html).toContain("TOTAL");
     const pages = html.split('class="pdf-page"');
     const lastPage = pages[pages.length - 1] || "";
@@ -157,29 +157,29 @@ describe("pdf-templates — AC5 pagination 18 items", () => {
     }));
   }
 
-  it("1 product => 2 pdf-page blocks (header-table + totals)", () => {
+  it("1 product => 1 pdf-page block (header-table + totals)", () => {
     const html = buildPDFHTML(baseReceipt({ products: products(1) }));
-    expect(countPdfPages(html)).toBe(2);
+    expect(countPdfPages(html)).toBe(1);
   });
-  it("18 products => 2 pdf-page blocks (single table page + totals)", () => {
+  it("18 products => 1 pdf-page block (single table page + totals)", () => {
     const html = buildPDFHTML(baseReceipt({ products: products(18) }));
+    expect(countPdfPages(html)).toBe(1);
+  });
+  it("19 products => 2 pdf-page blocks (18 + 1 + totals)", () => {
+    const html = buildPDFHTML(baseReceipt({ products: products(19) }));
     expect(countPdfPages(html)).toBe(2);
   });
-  it("19 products => 3 pdf-page blocks (18 + 1 + totals)", () => {
-    const html = buildPDFHTML(baseReceipt({ products: products(19) }));
-    expect(countPdfPages(html)).toBe(3);
-  });
-  it("36 products => 3 pdf-page blocks (18+18+totals)", () => {
+  it("36 products => 2 pdf-page blocks (18+18+totals)", () => {
     const html = buildPDFHTML(baseReceipt({ products: products(36) }));
-    expect(countPdfPages(html)).toBe(3);
+    expect(countPdfPages(html)).toBe(2);
   });
-  it("37 products => 4 pdf-page blocks (18+18+1+totals)", () => {
+  it("37 products => 3 pdf-page blocks (18+18+1+totals)", () => {
     const html = buildPDFHTML(baseReceipt({ products: products(37) }));
-    expect(countPdfPages(html)).toBe(4);
+    expect(countPdfPages(html)).toBe(3);
   });
   it("0 products edge => at least 1 pdf-page with empty table + totals (no crash)", () => {
     const html = buildPDFHTML(baseReceipt({ products: [] }));
-    expect(countPdfPages(html)).toBeGreaterThanOrEqual(2);
+    expect(countPdfPages(html)).toBeGreaterThanOrEqual(1);
     expect(html).toContain("<table>");
   });
 
