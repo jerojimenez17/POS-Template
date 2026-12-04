@@ -89,7 +89,7 @@ export default async function SuperAdminDashboard() {
       <section className="rounded-2xl border border-border bg-card p-5 shadow-sm md:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administraci?n</p>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administración</p>
             <h1 className="mt-1 text-3xl font-black tracking-tight">Resumen de la plataforma</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Estado general de negocios, administradores, planes y facturación agregada de la plataforma.

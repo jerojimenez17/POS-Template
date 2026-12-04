@@ -194,7 +194,7 @@ export function PlanManager({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administraci?n</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administración</p>
           <h1 className="mt-1 text-3xl font-black tracking-tight">Planes</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Alta, modificación y desactivación. Los planes nunca se eliminan físicamente.

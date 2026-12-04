@@ -191,7 +191,7 @@ return (
               <div className="flex flex-col">
                 <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Owner Contact</span>
                 <span className="text-sm font-semibold text-slate-200 truncate max-w-[200px]" title={owner.email || "N/A"}>
-                  {owner.name || owner.email || "Sin due?o"}
+                  {owner.name || owner.email || "Sin dueño"}
                 </span>
               </div>
             </div>

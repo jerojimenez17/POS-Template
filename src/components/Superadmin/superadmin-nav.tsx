@@ -15,13 +15,13 @@ export function SuperadminNav() {
   const pathname = usePathname();
 
   return (
-    <aside className="sticky top-0 z-40 flex w-full shrink-0 flex-col border-b border-slate-800 bg-slate-950 text-slate-100 md:fixed md:inset-y-0 md:left-0 md:h-screen md:w-64 md:border-b-0 md:border-r">
+    <aside className="sticky top-0 z-40 flex w-full shrink-0 flex-col border-b border-gray-200 bg-white text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 md:fixed md:inset-y-0 md:left-0 md:h-dvh md:overflow-hidden md:w-64 md:border-b-0 md:border-r">
       <div className="px-5 py-5">
-        <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-blue-400">Stockia</p>
-        <p className="mt-1 text-lg font-black tracking-tight">Superadmin</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-blue-600 dark:text-blue-400">Stockia</p>
+        <p className="mt-1 text-lg font-black tracking-tight text-gray-900 dark:text-gray-100">Panel administrativo</p>
       </div>
 
-      <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:overflow-visible md:pb-0">
+      <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:overflow-y-auto md:overscroll-contain md:pb-0">
         {links.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
@@ -31,8 +31,8 @@ export function SuperadminNav() {
               className={cn(
                 "flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                 active
-                  ? "bg-blue-500/15 text-blue-300"
-                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-100",
+                  ? "bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"
+                  : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200",
               )}
             >
               <Icon className="h-4 w-4" />
@@ -42,9 +42,9 @@ export function SuperadminNav() {
         })}
       </nav>
 
-      <div className="mt-auto hidden border-t border-slate-800 p-5 md:block">
-        <p className="text-xs font-semibold text-slate-300">Administraci?n</p>
-        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+      <div className="mt-auto hidden border-t border-gray-200 p-5 dark:border-gray-700 md:block">
+        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">Administración</p>
+        <p className="mt-1 text-[11px] leading-relaxed text-gray-500 dark:text-gray-500">
           Solo superadministradores. Sin datos operativos de los negocios.
         </p>
       </div>

@@ -144,8 +144,8 @@ const newBusinessSchema = z.object({
   slug: z.string().trim().min(1, "El slug es obligatorio").max(100),
   timezone: z.string().trim().max(100).optional(),
   admin_name: z.string().trim().min(1, "El nombre del administrador es obligatorio").max(100),
-  admin_email: z.string().trim().email("El email del administrador no es v?lido"),
-  admin_password: z.string().min(8, "La contrase?a debe tener al menos 8 caracteres").max(200),
+  admin_email: z.string().trim().email("El email del administrador no es válido"),
+  admin_password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
 });
 
 const editBusinessSchema = z.object({
@@ -164,7 +164,7 @@ export const createBusinessAction = async (input: z.infer<typeof newBusinessSche
   if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
 
   const parsed = newBusinessSchema.safeParse(input);
-  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inv?lidos");
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inválidos");
 
   try {
     await apiFetch("/admin/businesses", {
@@ -194,7 +194,7 @@ export const updateBusinessAction = async (
   if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
 
   const parsed = editBusinessSchema.safeParse(input);
-  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inv?lidos");
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inválidos");
 
   try {
     await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}`, {
@@ -221,7 +221,7 @@ export const saveCustomPlanAction = async (
   if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
 
   const parsed = customPlanSchema.safeParse(input);
-  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos del plan inv?lidos");
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos del plan inválidos");
 
   try {
     await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/custom-plan`, {
@@ -234,5 +234,31 @@ export const saveCustomPlanAction = async (
   } catch (error) {
     console.error("Custom plan failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
     return fail(apiErrorMessage(error, "No se pudo guardar el plan personalizado"));
+  }
+};
+
+
+export interface BusinessAdminUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+  status: string;
+  business_id: string | null;
+  business_name: string | null;
+}
+
+export const getBusinessAdminsAction = async (businessId: string) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  try {
+    const users = await apiFetch<BusinessAdminUser[]>(
+      `/admin/users?business_id=${encodeURIComponent(businessId)}&limit=500`,
+    );
+    return { success: true as const, data: users };
+  } catch (error) {
+    console.error("Business admins query failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudieron cargar los administradores"));
   }
 };

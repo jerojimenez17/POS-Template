@@ -147,6 +147,6 @@ export const getFeatureCatalogAction = async () => {
     return { success: true as const, data: catalog };
   } catch (error) {
     console.error("Feature catalog query failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
-    return { success: false as const, error: apiErrorMessage(error, "No se pudo cargar el cat?logo de funcionalidades") };
+    return { success: false as const, error: apiErrorMessage(error, "No se pudo cargar el catálogo de funcionalidades") };
   }
 };

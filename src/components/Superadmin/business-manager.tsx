@@ -12,6 +12,7 @@ import {
   Power,
   Search,
   Settings2,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,10 +38,12 @@ import {
 } from "@/components/ui/table";
 import {
   createBusinessAction,
+  getBusinessAdminsAction,
   getAllBusinesses,
   saveCustomPlanAction,
   updateBusinessAction,
   updateBusinessPlanAction,
+  type BusinessAdminUser,
 } from "@/actions/superadmin";
 import { updateBusinessStatusAction } from "@/actions/business";
 import type { FeatureCatalog, PlanRecord } from "@/actions/plans";
@@ -94,6 +97,9 @@ export function BusinessManager({
   const [planBusiness, setPlanBusiness] = useState<BusinessRecord | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [planMode, setPlanMode] = useState<"preset" | "custom">("preset");
+  const [adminsBusiness, setAdminsBusiness] = useState<BusinessRecord | null>(null);
+  const [admins, setAdmins] = useState<BusinessAdminUser[]>([]);
+  const [adminsLoading, setAdminsLoading] = useState(false);
   const [customFeatures, setCustomFeatures] = useState<Record<string, boolean>>({});
   const [customLimits, setCustomLimits] = useState<Record<string, number>>({});
   const [isPending, startTransition] = useTransition();
@@ -189,6 +195,16 @@ export function BusinessManager({
     ])) as Record<string, number>);
   };
 
+  const openAdmins = async (business: BusinessRecord) => {
+    setAdminsBusiness(business);
+    setAdmins([]);
+    setAdminsLoading(true);
+    const result = await getBusinessAdminsAction(business.id);
+    if (result.success) setAdmins(result.data as BusinessAdminUser[]);
+    else toast.error("No se pudieron cargar los administradores");
+    setAdminsLoading(false);
+  };
+
   const openPlan = (business: BusinessRecord) => {
     setPlanBusiness(business);
     const current = plans.find((plan) => plan.name === business.plan_name);
@@ -244,7 +260,7 @@ export function BusinessManager({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administraci?n</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administración</p>
           <h1 className="mt-1 text-3xl font-black tracking-tight">Negocios</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Alta con administrador, planes, estado, ARCA y facturación agregada.
@@ -324,6 +340,9 @@ export function BusinessManager({
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon" title="Ver administradores" onClick={() => void openAdmins(business)} disabled={isPending || adminsLoading}>
+                        <Users className="h-4 w-4" />
+                      </Button>
                       <Button variant="ghost" size="icon" title="Editar negocio" onClick={() => openEdit(business)} disabled={isPending}>
                         <Edit2 className="h-4 w-4" />
                       </Button>
@@ -346,6 +365,33 @@ export function BusinessManager({
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={!!adminsBusiness} onOpenChange={(open) => !open && setAdminsBusiness(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Administradores</DialogTitle>
+            <DialogDescription>{adminsBusiness?.name}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            {adminsLoading ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Cargando administradores...</p>
+            ) : admins.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Este negocio no tiene administradores.</p>
+            ) : admins.map((admin) => (
+              <div key={admin.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{admin.name || "Sin nombre"}</p>
+                  <p className="truncate text-xs text-muted-foreground">{admin.email || "Sin email"}</p>
+                </div>
+                <Badge variant="outline">{admin.status}</Badge>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAdminsBusiness(null)}>Cerrar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-xl">
