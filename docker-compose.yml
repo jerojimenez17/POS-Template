@@ -1,18 +1,29 @@
-version: "3.8"
+name: pos-template
 
 services:
-  postgres:
-    image: postgres:17-alpine
-    container_name: pos-postgres
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pos-template:local
+    container_name: pos-app
     restart: unless-stopped
-    ports:
-      - "5432:5432"
+    init: true
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
     environment:
-      POSTGRES_DB: celiapos
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-volumes:
-  postgres_data:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      AUTH_SECRET: ${AUTH_SECRET:-local-docker-auth-secret-change-me-32-chars}
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: http://localhost:${APP_PORT:-3000}
+      NEXTAUTH_URL: http://localhost:${APP_PORT:-3000}
+      POS_API_URL: ${DOCKER_POS_API_URL:-http://host.docker.internal:8000/api/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_PORT:-3000}:3000"

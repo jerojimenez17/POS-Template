@@ -40,9 +40,6 @@ vi.mock("@/components/Billing/SaleHistory", () => ({ default: () => null }));
 vi.mock("@/components/Billing/CreditNoteButton", () => ({
   default: () => <button type="button">Actionable credit-note operation</button>,
 }));
-vi.mock("@/components/Billing/CreditNoteEligibilityNotice", () => ({
-  default: () => <p>Fiscal eligibility information</p>,
-}));
 vi.mock("@/components/Billing/CreditNoteStatusCard", () => ({ default: () => <p>Credit-note status</p> }));
 vi.mock("@/lib/print/receipt-data", () => ({ buildCreditNotePrintContext: vi.fn() }));
 
@@ -53,6 +50,8 @@ const detailSale = {
   twoMethods: false,
   paidMethod: "Efectivo",
   client: "Customer",
+  billType: "Factura B",
+  CAE: { CAE: "12345678901234", nroComprobante: 5, vencimiento: "20261231", qrData: "", ptoVenta: 3 },
   products: [],
   total: 100,
   totalWithDiscount: 100,
@@ -91,6 +90,7 @@ describe("sale detail credit-note visibility", () => {
     } else {
       expect(screen.queryByRole("button", { name: "Actionable credit-note operation" })).not.toBeInTheDocument();
     }
-    expect(screen.getByText("Fiscal eligibility information")).toBeInTheDocument();
+    expect(screen.queryByText("Fiscal eligibility information")).not.toBeInTheDocument();
+    expect(screen.getByText("Factura B")).toBeInTheDocument();
   });
 });

@@ -106,7 +106,7 @@ describe("AccountLedgerList current client balance", () => {
 
     expect(positive).toContain((1250.5).toLocaleString("es-AR"));
     expect(zero).toContain((0).toLocaleString("es-AR"));
-    expect(negative).toContain(((-250.75).toLocaleString("es-AR")));
+    expect(negative).toContain("-$250,75");
     expect(negative).toContain("-");
     expect(unavailable).toContain("—");
     expect(unavailable).not.toContain("$0");

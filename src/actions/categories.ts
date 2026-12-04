@@ -1,44 +1,29 @@
 "use server";
 
-import { db } from "@/lib/db";
-import { auth } from "../../auth";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-import { assertWritePermission } from "@/lib/auth-gates";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 
-export const getCategories = async () => {
-  const session = await auth();
-  if (!session?.user?.businessId) return [];
+export type ApiCategory = { id: string; name: string };
 
+export const getCategories = async (): Promise<ApiCategory[]> => {
   try {
-    return await db.category.findMany({
-      where: { businessId: session.user.businessId },
-      orderBy: { name: "asc" },
-    });
+    return await apiFetch<ApiCategory[]>("/categories");
   } catch (error) {
-    console.error(error);
+    console.error("Error fetching categories", apiErrorMessage(error, "unknown"));
     return [];
   }
 };
 
 export const createCategory = async (name: string) => {
-  const session = await auth();
-  if (!session?.user?.businessId) return { error: "No autorizado" };
-
-  const permission = await assertWritePermission();
-  if (!permission.success) return { error: permission.error, code: permission.code };
-
   try {
-    const category = await db.category.create({
-      data: {
-        name,
-        business: { connect: { id: session.user.businessId } },
-      },
+    const category = await apiFetch<ApiCategory>("/categories", {
+      method: "POST",
+      json: { name },
     });
     revalidateTag(CACHE_TAGS.STOCK, "max");
     return { success: "Categoría creada", category };
   } catch (error) {
-    console.error(error);
-    return { error: "Error al crear categoría" };
+    return { error: apiErrorMessage(error, "Error al crear categoría") };
   }
 };

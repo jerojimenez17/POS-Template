@@ -7,10 +7,12 @@ import { LockKeyhole } from "lucide-react";
 
 export const CloseSessionButton = ({ 
   hasActiveSession,
-  onClosingChange
+  onClosingChange,
+  onClosed,
 }: { 
   hasActiveSession: boolean;
   onClosingChange?: (closing: boolean) => void;
+  onClosed?: () => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -31,6 +33,7 @@ export const CloseSessionButton = ({
         isOpen={isOpen} 
         onClose={() => setIsOpen(false)} 
         onClosingChange={onClosingChange}
+        onClosed={onClosed}
       />
     </>
   );

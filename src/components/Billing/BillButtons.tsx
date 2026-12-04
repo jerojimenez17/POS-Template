@@ -293,8 +293,8 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, ptoVenta
       amount: p.amount,
     }));
 
-  const handleSaveSale = async (billState: typeBillState): Promise<boolean> => {
-    if (!checkConnection()) { setBlockButton(false); return false; }
+  const handleSaveSale = async (billState: typeBillState): Promise<string | null> => {
+    if (!checkConnection()) { setBlockButton(false); return null; }
     try {
       // Send only minimal product data to reduce Server Action payload
       const result = await processSaleAction({
@@ -304,10 +304,10 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, ptoVenta
       if ('error' in result && result.error) {
         toast.error(result.error as string);
         setSaveError(true);
-        return false;
+        return null;
       } else {
         setSaveError(false);
-        return true;
+        return result.orderId ?? null;
       }
     } catch (err) {
       console.error(err);
@@ -316,7 +316,7 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, ptoVenta
         "Error al guardar la venta: " +
           (err instanceof Error ? err.message : "Error inesperado"),
       );
-      return false;
+      return null;
     }
   };
 
@@ -382,16 +382,6 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, ptoVenta
         ? createBillStateSnapshot(billState, billState.billType)
         : createBillCheckoutSnapshot(billState, billState.billType);
       let caeData: CAE | null = null;
-      if (afip && !isUpdate) {
-        caeData = await handleCreateVoucher(checkout);
-        // If AFIP billing was requested but failed (plan error, missing credentials, etc.),
-        // do NOT save the sale ÔÇö abort immediately.
-        if (!caeData?.CAE?.trim()) {
-          setBlockButton(false);
-          return undefined;
-        }
-      }
-
       if (isUpdate && orderId) {
         const updateResult = await updateOrderAction(orderId, {
           ...checkout,
@@ -406,18 +396,32 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, ptoVenta
         toast.success("Venta actualizada correctamente");
         router.push(`/sales/${orderId}`);
       } else {
-        const caeForSave: CAE = caeData ?? EMPTY_CAE;
-        const saveSuccess = await handleSaveSale({
+        // The API owns billing: persist the sale first, then invoice it.
+        const savedOrderId = await handleSaveSale({
           ...checkout,
-          CAE: caeForSave,
+          CAE: EMPTY_CAE,
           totalWithDiscount: totalAmount,
         });
-        if (!saveSuccess) {
-          // Save failed but error was already shown by handleSaveSale
+        if (!savedOrderId) {
           setBlockButton(false);
           return undefined;
         }
-        toast.success(afip ? "Factura guardada correctamente" : "Venta guardada correctamente");
+
+        if (afip) {
+          caeData = await handleCreateVoucher({
+            ...checkout,
+            id: savedOrderId,
+          });
+          if (!caeData?.CAE?.trim()) {
+            setBlockButton(false);
+            return undefined;
+          }
+          toast.success("Factura guardada correctamente");
+          setBlockButton(false);
+          return caeData;
+        }
+
+        toast.success("Venta guardada correctamente");
         setBlockButton(false);
       }
       return caeData ?? (afip ? undefined : EMPTY_CAE);

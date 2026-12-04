@@ -1,72 +1,132 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import {
-  SaveShortcutConfigSchema,
-} from "@/schemas";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { SaveShortcutConfigSchema } from "@/schemas";
 import type { ShortcutConfigView, ShortcutKey } from "@/models/ShortcutConfig";
-import Product from "@/models/Product";
+import type Product from "@/models/Product";
 
-function getSessionBusinessId(
-  session: unknown
-): string | null {
-  if (!session) return null;
-  const s = session as { user?: { businessId?: string } };
-  if (!s.user?.businessId) return null;
-  return s.user.businessId;
+type ApiShortcut = {
+  id: string;
+  key: ShortcutKey;
+  product_id: string;
+  product: {
+    id: string;
+    description: string | null;
+    code: string | null;
+    sale_price: string;
+  } | null;
+};
+
+type ApiProduct = {
+  id: string;
+  business_id: string;
+  code: string | null;
+  codebar: string | null;
+  description: string | null;
+  price: string;
+  sale_price: string;
+  gain: string;
+  amount: string;
+  unit: string | null;
+  image: string | null;
+  image_name: string | null;
+  client_bonus: string;
+  supplier_id: string | null;
+  catalog: boolean;
+  details: string | null;
+  last_update: string;
+  creation_date: string;
+};
+
+function mapShortcut(config: ApiShortcut): ShortcutConfigView {
+  return {
+    id: config.id,
+    key: config.key,
+    productId: config.product_id,
+    product: config.product
+      ? {
+          id: config.product.id,
+          description: config.product.description || "",
+          code: config.product.code || "",
+          salePrice: Number(config.product.sale_price),
+        }
+      : null,
+  };
+}
+
+function mapProduct(product: ApiProduct): Product {
+  return {
+    id: product.id,
+    code: product.code || "",
+    codebar: product.codebar || "",
+    description: product.description || "",
+    brand: "",
+    category: "",
+    subCategory: "",
+    price: Number(product.price),
+    salePrice: Number(product.sale_price),
+    gain: Number(product.gain),
+    amount: Number(product.amount),
+    unit: product.unit || "unidades",
+    image: product.image || "",
+    imageName: product.image_name || "",
+    images: [],
+    client_bonus: Number(product.client_bonus),
+    suplier: {
+      id: product.supplier_id || "",
+      name: "",
+      email: "",
+      phone: "",
+      discount: 0,
+      iva: 0,
+      gain: 0,
+      creation_date: new Date(product.creation_date),
+    },
+    catalog: product.catalog,
+    details: product.details || "",
+    last_update: new Date(product.last_update),
+    creation_date: new Date(product.creation_date),
+  } as Product;
 }
 
 function unauthorized() {
   return { error: "No autorizado" as const };
 }
 
-export async function getShortcutConfigsAction(
-  businessId: string
-) {
+function sessionBusinessId(session: unknown): string | null {
+  const value = session as { user?: { businessId?: string } } | null;
+  return value?.user?.businessId ?? null;
+}
+
+export async function getShortcutConfigsAction(businessId: string) {
   try {
     const session = await auth();
-    const sessionBusinessId = getSessionBusinessId(session);
-    if (!sessionBusinessId) {
-      return unauthorized();
-    }
-    if (businessId !== sessionBusinessId) {
-      return unauthorized();
-    }
+    const current = sessionBusinessId(session);
+    if (!current || businessId !== current) return unauthorized();
 
-    const configs = await db.shortcutConfig.findMany({
-      where: { businessId },
-      include: {
-        product: {
-          select: { id: true, description: true, code: true, salePrice: true },
-        },
-      },
-    });
-
-    return { success: true as const, data: configs as ShortcutConfigView[] };
+    const configs = await apiFetch<ApiShortcut[]>("/shortcuts");
+    return { success: true as const, data: configs.map(mapShortcut) };
   } catch (error) {
     console.error("Error getting shortcut configs:", error);
-    return { success: false as const, error: "Error al obtener configuraciones de atajos" };
+    return {
+      success: false as const,
+      error: apiErrorMessage(error, "Error al obtener configuraciones de atajos"),
+    };
   }
 }
 
 export async function saveShortcutConfigAction(
   businessId: string,
   key: ShortcutKey,
-  productId: string
+  productId: string,
 ) {
   try {
     const session = await auth();
-    const sessionBusinessId = getSessionBusinessId(session);
-    if (!sessionBusinessId) {
-      return unauthorized();
-    }
-    if (businessId !== sessionBusinessId) {
-      return unauthorized();
-    }
+    const current = sessionBusinessId(session);
+    if (!current || businessId !== current) return unauthorized();
 
-    // Validate input
     const validation = SaveShortcutConfigSchema.safeParse({ key, productId });
     if (!validation.success) {
       return {
@@ -75,99 +135,71 @@ export async function saveShortcutConfigAction(
       };
     }
 
-    const product = await db.product.findFirst({
-      where: { id: productId, businessId: sessionBusinessId },
-      select: { id: true },
+    const config = await apiFetch<ApiShortcut>(`/shortcuts/${key}`, {
+      method: "PUT",
+      json: { product_id: productId },
     });
-    if (!product) {
-      return { success: false as const, error: "Producto no encontrado" };
-    }
-
-    const config = await db.shortcutConfig.upsert({
-      where: {
-        businessId_key: { businessId, key },
-      },
-      update: { productId },
-      create: {
-        businessId,
-        key,
-        productId,
-      },
-      include: {
-        product: {
-          select: { id: true, description: true, code: true, salePrice: true },
-        },
-      },
-    });
-
     revalidatePath("/admin/settings");
-    return { success: true as const, data: config as ShortcutConfigView };
+    return { success: true as const, data: mapShortcut(config) };
   } catch (error) {
     console.error("Error saving shortcut config:", error);
-    return { success: false as const, error: "Error al guardar configuración de atajo" };
+    return {
+      success: false as const,
+      error: apiErrorMessage(error, "Error al guardar configuración de atajo"),
+    };
   }
 }
 
 export async function deleteShortcutConfigAction(
   businessId: string,
-  key: ShortcutKey
+  key: ShortcutKey,
 ) {
   try {
     const session = await auth();
-    const sessionBusinessId = getSessionBusinessId(session);
-    if (!sessionBusinessId) {
-      return unauthorized();
-    }
-    if (businessId !== sessionBusinessId) {
-      return unauthorized();
-    }
+    const current = sessionBusinessId(session);
+    if (!current || businessId !== current) return unauthorized();
 
-    await db.shortcutConfig.delete({
-      where: {
-        businessId_key: { businessId, key },
-      },
-    });
-
+    await apiFetch<void>(`/shortcuts/${key}`, { method: "DELETE" });
     revalidatePath("/admin/settings");
     return { success: true as const };
   } catch (error) {
     console.error("Error deleting shortcut config:", error);
     return {
       success: false as const,
-      error: "Error al eliminar configuración de atajo",
+      error: apiErrorMessage(error, "Error al eliminar configuración de atajo"),
     };
   }
 }
 
 export async function getProductByShortcutAction(
   key: ShortcutKey,
-  overrideBusinessId?: string
+  overrideBusinessId?: string,
 ) {
   try {
     const session = await auth();
-    const sessionBusinessId = getSessionBusinessId(session);
-    if (!sessionBusinessId) {
-      return unauthorized();
-    }
-    if (overrideBusinessId && overrideBusinessId !== sessionBusinessId) {
-      return unauthorized();
-    }
-    const businessId = overrideBusinessId || sessionBusinessId;
+    const current = sessionBusinessId(session);
+    if (!current) return unauthorized();
+    if (overrideBusinessId && overrideBusinessId !== current) return unauthorized();
 
-    const config = await db.shortcutConfig.findUnique({
-      where: {
-        businessId_key: { businessId, key },
-      },
-      include: { product: true },
-    });
-
-    if (!config || !config.product) {
-      return { success: true as const, data: null };
+    try {
+      const product = await apiFetch<ApiProduct>(`/shortcuts/${key}/product`);
+      return { success: true as const, data: mapProduct(product) };
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        (error as { status?: number }).status === 404
+      ) {
+        return { success: true as const, data: null };
+      }
+      throw error;
     }
-
-    return { success: true as const, data: config.product as unknown as Product };
   } catch (error) {
     console.error("Error getting product by shortcut:", error);
-    return { success: false as const, error: "Error al obtener producto por atajo" };
+    return {
+      success: false as const,
+      error: apiErrorMessage(error, "Error al obtener producto por atajo"),
+    };
   }
 }

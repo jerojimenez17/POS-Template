@@ -27,7 +27,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { PaginationControls } from "@/components/ui/pagination-controls";
-import { CashBox, UserRole } from "@prisma/client";
+import type { CashBox } from "@/types/domain";
+import type { UserRole } from "@/lib/roles";
 
 export interface UserType {
   id: string;

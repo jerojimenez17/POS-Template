@@ -1,108 +1,116 @@
-# Stock.ia: Modern Point of Sale System 🚀
+# Stock.ia: Modern Point of Sale System
 
-This POS is a robust, full-stack Point of Sale and Inventory Management system built to showcase modern web development practices. It demonstrates how to build a scalable, real-time, multi-tenant B2B application handling complex business logic, transactions, and role-based access control.
+A multi-tenant Point of Sale and inventory management frontend built with
+Next.js, React and a FastAPI backend.
 
-This project serves as a comprehensive example of my ability to architect and deliver production-ready full-stack applications using the latest React and Node.js ecosystems.
-
----
-
-## 🛠️ Technical Stack & Architecture
-
-This project leverages a modern, bleeding-edge stack optimized for performance, developer experience, and scalability.
-
-**Frontend:**
-- **Framework:** Next.js 15 (App Router) & React 19
-- **Styling:** Tailwind CSS v4, Radix UI Primitives, Framer Motion for micro-interactions
-- **State Management & Data Fetching:** React Server Components, Server Actions, Context API
-- **Forms & Validation:** React Hook Form integrated with Zod for end-to-end type safety
-- **Real-time Updates:** Pusher WebSockets for instant state synchronization across clients
-- **Hardware Integration:** `@zxing/browser` for barcode scanning, `html2canvas` + `jspdf` for cross-browser thermal receipt printing
-
-**Backend & Infrastructure:**
-- **Database:** PostgreSQL for relational data integrity
-- **ORM:** Prisma 6 with strict typing and complex relational models
-- **Authentication:** NextAuth.js v5 (Auth.js) supporting OAuth (Google, GitHub) and Credentials with secure hashing (Bcrypt)
-- **Deployment:** Optimized for Vercel Serverless Functions
+The frontend owns presentation, session UX and thin Server Action adapters. The
+FastAPI POS API owns persistence, tenancy, billing and fiscal authority. There
+is no database client in this repository.
 
 ---
 
-## � Key Engineering Highlights
+## Technical Stack
 
-### 1. Multi-Tenant Architecture
-The database schema is inherently multi-tenant. Every core entity (Products, Categories, Orders, CashBoxes) is linked via a `businessId`. This allows multiple independent businesses to operate securely on the same instance without data leakage.
+**Frontend**
+- Next.js 16 App Router and React 19
+- TypeScript strict mode
+- Tailwind CSS v4 and Radix UI primitives
+- React Server Components and Server Actions as API adapters
+- React Hook Form and Zod
+- Pusher WebSockets
+- `@zxing/browser`, `html2canvas` and `jspdf` for scanners and receipts
 
-### 2. Real-Time Distributed State
-Instead of relying solely on polling or manual refreshes, critical data (like the Cash Register total or Stock Alerts) uses **Pusher WebSockets**. When a sale is processed on Terminal A, the dashboard on Terminal B updates instantaneously.
+**Backend**
+- FastAPI POS API (`POS_API_URL`)
+- PostgreSQL, migrations, seeds and transactions owned by the API
+- API-issued JWT and server-to-server bridge for frontend reads/writes
+- API-owned ARCA/AFIP issuance and credit notes
 
-### 3. E2E Type Safety & Server Actions
-By heavily utilizing Next.js Server Actions and Zod, the application maintains strict type safety from the database schema up to the client-side forms. This eliminates an entire class of runtime errors and API payload mismatches.
-
-### 4. Robust Database Modeling
-The PostgreSQL schema (managed via Prisma) is designed for financial accuracy:
-- **Immutable Orders:** When a sale occurs, `OrderItem` records snapshot the `costPrice`, `salePrice`, and `productName`. If a product's base price changes a month later, historical financial reports remain perfectly accurate.
-- **Double-Entry Concepts:** Features explicit `StockMovement` and `CashMovement` logs. Adjustments, sales, and returns create traceable audit trails rather than just mutating balances.
-
-### 5. Advanced Role-Based Access Control (RBAC)
-Custom NextAuth callbacks inject the user's `role` and `businessId` directly into the JWT and Session. Middleware intercepts routes, ensuring that a standard `USER` cannot access `ADMIN` financial reports or cross-tenant data.
-
----
-
-## 📐 Database Schema Overview
-
-The core entities include:
-- `Business`: The tenant root.
-- `User`: Handles authentication and authorization.
-- `Product`, `Category`, `Brand`, `Supplier`: Highly normalized inventory structure.
-- `Order` & `OrderItem`: Transaction records with immutable pricing snapshots.
-- `StockMovement` & `CashMovement`: Audit logs for inventory and cash flow.
-- `CashBox`: Real-time aggregated balance tracking.
+**Authentication**
+- NextAuth.js v5 with JWT sessions
+- Credentials validated by `POST /auth/login`
+- OAuth resolved through `/auth/bridge` + `/auth/me`
+- No Prisma adapter and no local user database
 
 ---
 
-## 🚀 Getting Started Locally
+## Engineering Highlights
+
+### Multi-tenant by API contract
+Every business read and write goes through the API. Tenant scoping comes from
+the API token, never from a client-supplied business ID.
+
+### Server Actions as adapters
+Server Actions validate input, call the API, map DTOs to existing component
+shapes and revalidate UI caches. They do not contain SQL, ORM models or fiscal
+authority.
+
+### API-owned billing
+Sales, credit notes, payment vouchers and ARCA data are issued and persisted by
+the API. The frontend only requests operations and renders the result.
+
+### Real-time updates
+Pusher synchronizes cash-register, stock and order state between terminals.
+
+---
+
+## API Surface Used by the Frontend
+
+- `/auth/login`, `/auth/bridge`, `/auth/me`
+- `/businesses/me`, `/businesses/me/settings`, `/businesses/me/entitlements`
+- `/businesses/me/daily-usage`
+- `/products`, `/categories`, `/brands`, `/subcategories`, `/suppliers`
+- `/clients`, `/unpaid-orders`, `/quotations`
+- `/sales`, `/fiscal`, `/payment-vouchers`
+- `/users`, `/admin`
+- `/public/*`
+
+---
+
+## Getting Started
 
 ### Prerequisites
-- Node.js (v18+)
-- PostgreSQL Database (Local or Cloud, e.g., Supabase/Neon)
-- Pusher Account (for WebSockets)
+- Node.js 22+
+- A running FastAPI POS API
+- Pusher account for WebSockets
+- OAuth credentials if social login is needed
 
 ### Installation
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/yourusername/pos-template.git
-   cd pos-template
-   ```
+```bash
+npm install
+cp .env.example .env
+```
 
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+Configure at least:
 
-3. **Environment Setup:**
-   Create a `.env` file based on `.env.example`. Required variables:
-   - `DATABASE_URL`
-   - `AUTH_SECRET` (generate via `npx auth secret`)
-   - Pusher credentials (`NEXT_PUBLIC_PUSHER_APP_KEY`, `PUSHER_APP_ID`, etc.)
-   - OAuth credentials (if using social login)
+- `POS_API_URL`, for example `http://localhost:8000/api/v1`
+- `POS_API_INTERNAL_KEY`
+- `AUTH_SECRET` (`npx auth secret`)
+- Pusher credentials
+- OAuth credentials when enabled
 
-4. **Initialize Database:**
-   ```bash
-   npx prisma db push
-   npx prisma generate
-   ```
+### Run
 
-5. **Start the development server:**
-   ```bash
-   npm run dev
-   ```
-   *Available at `http://localhost:3000`*
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+### Verify
+
+```bash
+npx tsc --noEmit
+npm test
+npm run build
+```
+
+Database migrations and seeds are run in the API repository, not here.
 
 ---
 
-## 🤝 Let's Connect
+## Contact
 
-I built this project to demonstrate my capability to handle complex, data-intensive architectures and deliver polished user interfaces. If you're a recruiter or engineering manager looking for a full-stack developer who understands both product needs and technical execution, I'd love to chat.
- Email: jerojimenez98@gmail.com
- Portfolio: https://portfolio-jeronimo-jimenez.vercel.app/
- 
+Email: jerojimenez98@gmail.com
+Portfolio: https://portfolio-jeronimo-jimenez.vercel.app/

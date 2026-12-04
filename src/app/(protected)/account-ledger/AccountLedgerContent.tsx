@@ -32,6 +32,9 @@ import ConfirmOrderButton from "./ConfirmOrderButton";
 
 type StatusFilter = "all" | "inpago" | "pago" | "pendiente";
 
+const formatSignedPesos = (value: number): string =>
+  `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("es-AR")}`;
+
 interface OrderWithClient {
   id: string;
   date: Date;
@@ -411,11 +414,16 @@ export default function AccountLedgerContent({
                             </span>
                             <span className="truncate font-semibold text-gray-900 dark:text-gray-100">{group.clientName}</span>
                             <span className="rounded-full border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
-                              {group.orders.length} orden{group.orders.length === 1 ? "" : "es"}
+                              {group.orders.length} orden{group.orders.length === 1 ? "" : "es"} visible{group.orders.length === 1 ? "" : "s"}
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Saldo de cuenta</span>
+                            <span
+                              className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500"
+                              title="Saldo global del cliente. Incluye saldo inicial y ?rdenes que no est?n visibles en esta pesta?a."
+                            >
+                              Saldo de cuenta global
+                            </span>
                             <span
                               className={cn(
                                 "rounded-full border px-3 py-1 text-sm font-bold tabular-nums",
@@ -450,7 +458,7 @@ export default function AccountLedgerContent({
                         </TableCell>
                         <TableCell>
                           <span className="font-mono font-medium">
-                            ${order.total.toLocaleString("es-AR")}
+                            {formatSignedPesos(order.total)}
                           </span>
                         </TableCell>
                         <TableCell>

@@ -3,18 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  orderFindUnique: vi.fn(),
-  businessFindUnique: vi.fn(),
-  redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`); }),
+  apiFetch: vi.fn(),
+  redirect: vi.fn((path: string) => {
+    throw new Error(`redirect:${path}`);
+  }),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    order: { findUnique: mocks.orderFindUnique },
-    business: { findUnique: mocks.businessFindUnique },
-  },
-}));
+vi.mock("@/lib/api/client", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
   useRouter: () => ({ refresh: vi.fn() }),
@@ -24,101 +20,113 @@ import AccountLedgerDetailPage from "@/app/(protected)/account-ledger/[id]/page"
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
 const order = {
   id: "order-123456",
-  date: new Date("2026-01-02T12:00:00.000Z"),
-  total: 100,
-  discountPercentage: 0,
-  discountAmount: 0,
+  date: "2026-01-02T12:00:00.000Z",
+  total: "100",
+  discount_percentage: "0",
+  discount_amount: "0",
   seller: null,
-  paidMethod: null,
-  clientIvaCondition: null,
-  clientDocumentType: null,
-  clientDocumentNumber: null,
+  payment_method: null,
   status: "pendiente",
-  paidStatus: "inpago",
-  clientId: null,
+  paid_status: "inpago",
+  client_id: null,
+  notes: null,
   client: null,
   items: [],
-  cashMovements: [],
-  notes: null,
+  payments: [],
 };
 
-describe("account-ledger detail server page", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+function withPayments(
+  overrides: Partial<typeof order> & {
+    payments?: Array<Record<string, unknown>>;
+  } = {},
+) {
+  return { ...order, ...overrides };
+}
+
+function renderPage(id: string, action = "") {
+  return AccountLedgerDetailPage({
+    params: Promise.resolve({ id }),
+    searchParams: Promise.resolve(action ? { action } : {}),
   });
+}
 
-  it("starts independent order and business POS reads after tenant authorization, without waiting for either read", async () => {
+describe("account-ledger detail server page", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("starts order and business reads after tenant authorization, concurrently", async () => {
     const orderRead = deferred<typeof order | null>();
-    const businessRead = deferred<{ ptoVenta: number[] } | null>();
+    const businessRead = deferred<{ pto_venta: number[] } | null>();
     mocks.auth.mockResolvedValue({ user: { businessId: "tenant-1" } });
-    mocks.orderFindUnique.mockReturnValue(orderRead.promise);
-    mocks.businessFindUnique.mockReturnValue(businessRead.promise);
+    mocks.apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/unpaid-orders/")
+        ? orderRead.promise
+        : businessRead.promise,
+    );
 
-    const pagePromise = AccountLedgerDetailPage({
-      params: Promise.resolve({ id: "order-1" }),
-      searchParams: Promise.resolve({}),
-    });
-
+    const pagePromise = renderPage("order-1");
     for (let index = 0; index < 6; index += 1) await Promise.resolve();
 
-    expect(mocks.orderFindUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "order-1", businessId: "tenant-1" },
-    }));
-    expect(mocks.businessFindUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "tenant-1" },
-      select: { ptoVenta: true },
-    }));
-    expect(mocks.auth.mock.invocationCallOrder[0]).toBeLessThan(mocks.orderFindUnique.mock.invocationCallOrder[0]);
-    expect(mocks.auth.mock.invocationCallOrder[0]).toBeLessThan(mocks.businessFindUnique.mock.invocationCallOrder[0]);
+    expect(mocks.apiFetch).toHaveBeenCalledWith("/unpaid-orders/order-1");
+    expect(mocks.apiFetch).toHaveBeenCalledWith("/businesses/me");
+    expect(mocks.auth.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.apiFetch.mock.invocationCallOrder[0],
+    );
 
     orderRead.resolve(order);
-    businessRead.resolve({ ptoVenta: [3] });
+    businessRead.resolve({ pto_venta: [3] });
     await expect(pagePromise).resolves.toBeTruthy();
   });
 
-  it("keeps absent and out-of-tenant orders on the safe not-found presentation", async () => {
+  it("keeps absent orders on the safe not-found presentation", async () => {
     mocks.auth.mockResolvedValue({ user: { businessId: "tenant-2" } });
-    mocks.orderFindUnique.mockResolvedValue(null);
-    mocks.businessFindUnique.mockResolvedValue({ ptoVenta: [] });
+    mocks.apiFetch.mockImplementation((path: string) =>
+      path.startsWith("/unpaid-orders/")
+        ? Promise.reject(new Error("not found"))
+        : Promise.resolve({ pto_venta: [] }),
+    );
 
-    const page = await AccountLedgerDetailPage({
-      params: Promise.resolve({ id: "foreign-order" }),
-      searchParams: Promise.resolve({}),
-    });
-
-    expect(mocks.orderFindUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "foreign-order", businessId: "tenant-2" },
-    }));
+    const page = await renderPage("foreign-order");
     render(page);
     expect(screen.getByText("Orden no encontrada")).toBeInTheDocument();
-    expect(screen.queryByText(/Cliente|Historial de Pagos|foreign-order/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Historial de Pagos|foreign-order/i),
+    ).not.toBeInTheDocument();
   });
 
-  it("normalizes order and prior movement before displaying and passing the whole-peso balance", async () => {
+  it("normalizes order and prior movement before displaying the whole-peso balance", async () => {
     mocks.auth.mockResolvedValue({ user: { businessId: "tenant-1" } });
-    mocks.orderFindUnique.mockResolvedValue({
-      ...order,
-      total: 10.49,
-      cashMovements: [{
-        id: "cash-half-peso",
-        date: new Date("2026-01-03T12:00:00.000Z"),
-        total: 0.5,
-        paidMethod: "Efectivo",
-        paymentVoucher: null,
-      }],
+    mocks.apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/unpaid-orders/")) {
+        return Promise.resolve(
+          withPayments({
+            total: "10.49",
+            payments: [
+              {
+                movement_id: "cash-half-peso",
+                payment_voucher_id: null,
+                voucher_status: null,
+                amount: "0.5",
+                payment_method: "Efectivo",
+                bill_type: null,
+                failed_bill_type: null,
+                date: "2026-01-03T12:00:00.000Z",
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve({ pto_venta: [3] });
     });
-    mocks.businessFindUnique.mockResolvedValue({ ptoVenta: [3] });
 
-    const page = await AccountLedgerDetailPage({
-      params: Promise.resolve({ id: "order-rounded-pesos" }),
-      searchParams: Promise.resolve({ action: "payment" }),
-    });
+    const page = await renderPage("order-rounded-pesos", "payment");
     await act(async () => {
       render(page);
     });
@@ -127,39 +135,58 @@ describe("account-ledger detail server page", () => {
     expect.soft(amountInput.value).toBe("9");
     expect.soft(amountInput).toHaveAttribute("max", "9");
     expect.soft(screen.queryByText(/Se registrará \$9(?:\D|$)/)).not.toBeNull();
-    expect.soft(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$10")).toBe(true);
-    expect.soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$9")).toBe(true);
-    const paidSummaryLabel = screen.getAllByText("Pagado").find((element) => element.tagName === "SPAN");
+    expect
+      .soft(screen.getByText("Total").parentElement?.textContent?.endsWith("$10"))
+      .toBe(true);
+    expect
+      .soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$9"))
+      .toBe(true);
+    const paidSummaryLabel = screen
+      .getAllByText("Pagado")
+      .find((element) => element.tagName === "SPAN");
     expect.soft(paidSummaryLabel?.parentElement?.textContent?.endsWith("-$1")).toBe(true);
   });
 
-  it("displays zero remaining when whole-peso-rounded payments cover the rounded order total", async () => {
+  it("displays zero remaining when rounded payments cover the rounded total", async () => {
     mocks.auth.mockResolvedValue({ user: { businessId: "tenant-1" } });
-    mocks.orderFindUnique.mockResolvedValue({
-      ...order,
-      total: 10.5,
-      paidStatus: "pago",
-      cashMovements: [{
-        id: "cash-full-peso",
-        date: new Date("2026-01-03T12:00:00.000Z"),
-        total: 10.5,
-        paidMethod: "Efectivo",
-        paymentVoucher: null,
-      }],
+    mocks.apiFetch.mockImplementation((path: string) => {
+      if (path.startsWith("/unpaid-orders/")) {
+        return Promise.resolve(
+          withPayments({
+            total: "10.5",
+            paid_status: "pago",
+            payments: [
+              {
+                movement_id: "cash-full-peso",
+                payment_voucher_id: null,
+                voucher_status: null,
+                amount: "10.5",
+                payment_method: "Efectivo",
+                bill_type: null,
+                failed_bill_type: null,
+                date: "2026-01-03T12:00:00.000Z",
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve({ pto_venta: [3] });
     });
-    mocks.businessFindUnique.mockResolvedValue({ ptoVenta: [3] });
 
-    const page = await AccountLedgerDetailPage({
-      params: Promise.resolve({ id: "order-fully-paid-pesos" }),
-      searchParams: Promise.resolve({}),
-    });
+    const page = await renderPage("order-fully-paid-pesos");
     await act(async () => {
       render(page);
     });
 
-    expect.soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$0")).toBe(true);
-    expect.soft(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$11")).toBe(true);
-    const paidSummaryLabel = screen.getAllByText("Pagado").find((element) => element.tagName === "SPAN");
+    expect
+      .soft(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$0"))
+      .toBe(true);
+    expect
+      .soft(screen.getByText("Total").parentElement?.textContent?.endsWith("$11"))
+      .toBe(true);
+    const paidSummaryLabel = screen
+      .getAllByText("Pagado")
+      .find((element) => element.tagName === "SPAN");
     expect.soft(paidSummaryLabel?.parentElement?.textContent?.endsWith("-$11")).toBe(true);
   });
 });

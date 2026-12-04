@@ -1,8 +1,6 @@
 "use server";
 
-import { db } from "@/lib/db";
-import { getEffectivePlan } from "@/lib/plan-resolver";
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter";
+import { apiFetch } from "@/lib/api/client";
 
 export interface PublicProduct {
   id: string;
@@ -19,115 +17,76 @@ export interface PublicProduct {
   catalog?: boolean;
 }
 
-export const getPublicProductsByBusinessId = async (businessId: string): Promise<PublicProduct[]> => {
-  const { allowed } = checkRateLimit(`catalog:${businessId}`, RATE_LIMITS.catalog);
-  if (!allowed) {
-    console.warn(`Rate limit exceeded for catalog: ${businessId}`);
-    return [];
-  }
+type ApiPublicProduct = {
+  id: string;
+  code: string | null;
+  codebar: string | null;
+  description: string | null;
+  category: string | null;
+  brand: string | null;
+  price: string;
+  unit: string | null;
+  image: string | null;
+  images: string[];
+  details: string | null;
+  stock: string;
+  available: boolean;
+};
 
-  const effectivePlan = await getEffectivePlan(businessId);
+type ApiPublicPage = {
+  data: ApiPublicProduct[];
+  page: { next_cursor: string | null; has_more: boolean; limit: number };
+};
 
-  if (!effectivePlan.hasPublicCatalog) {
-    throw new Error("El catálogo público no está habilitado para este negocio.");
-  }
+function mapProduct(product: ApiPublicProduct): PublicProduct {
+  return {
+    id: product.id,
+    code: product.code,
+    description: product.description,
+    brand: product.brand,
+    category: product.category,
+    salePrice: Number(product.price),
+    unit: product.unit,
+    image: product.image,
+    images: product.images,
+    amount: Number(product.stock),
+    details: product.details,
+    catalog: true,
+  };
+}
 
-  try {
-    const products = await db.product.findMany({
-      where: {
-        businessId: businessId,
-        salePrice: { gt: 0 },
-        catalog: true,
-      },
-      select: {
-        id: true,
-        code: true,
-        description: true,
-        salePrice: true,
-        unit: true,
-        image: true,
-        amount: true,
-        catalog: true,
-        details: true,
-        brand: { select: { name: true } },
-        category: { select: { name: true } },
-        images: { select: { url: true } },
-      },
-      orderBy: { description: "asc" },
-    });
-
-    return products.map((p) => ({
-      id: p.id,
-      code: p.code,
-      description: p.description,
-      brand: p.brand?.name ?? null,
-      category: p.category?.name ?? null,
-      salePrice: p.salePrice,
-      unit: p.unit,
-      image: p.image,
-      images: p.images.map((i) => i.url),
-      amount: p.amount,
-      catalog: p.catalog,
-      details: p.details,
-    }));
-  } catch (error) {
-    console.error("Error fetching public products:", error);
-    return [];
-  }
+export const getPublicProductsByBusinessId = async (
+  _businessId: string,
+  slug?: string,
+): Promise<PublicProduct[]> => {
+  if (!slug) return [];
+  const products: ApiPublicProduct[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: "100" });
+    if (cursor) query.set("cursor", cursor);
+    const page = await apiFetch<ApiPublicPage>(
+      `/public/businesses/${encodeURIComponent(slug)}/catalog?${query.toString()}`,
+    );
+    products.push(...page.data);
+    cursor = page.page.next_cursor;
+    if (!page.page.has_more) break;
+  } while (cursor);
+  return products.map(mapProduct);
 };
 
 export const getPublicProductById = async (
-  businessId: string,
-  productId: string
+  _businessId: string,
+  productId: string,
+  slug?: string,
 ): Promise<PublicProduct | null> => {
-  const { allowed } = checkRateLimit(`catalog:${businessId}:${productId}`, RATE_LIMITS.catalogSearch);
-  if (!allowed) {
-    console.warn(`Rate limit exceeded for catalog product: ${businessId}:${productId}`);
-    return null;
-  }
-
+  if (!slug) return null;
   try {
-    const product = await db.product.findFirst({
-      where: {
-        id: productId,
-        businessId: businessId,
-        salePrice: { gt: 0 },
-        catalog: true,
-      },
-      select: {
-        id: true,
-        code: true,
-        description: true,
-        salePrice: true,
-        unit: true,
-        image: true,
-        amount: true,
-        catalog: true,
-        details: true,
-        brand: { select: { name: true } },
-        category: { select: { name: true } },
-        images: { select: { url: true } },
-      },
-    });
-
-    if (!product) return null;
-
-    return {
-      id: product.id,
-      code: product.code,
-      description: product.description,
-      brand: product.brand?.name ?? null,
-      category: product.category?.name ?? null,
-      salePrice: product.salePrice,
-      unit: product.unit,
-      image: product.image,
-      images: product.images.map((i) => i.url),
-      amount: product.amount,
-      catalog: product.catalog,
-      details: product.details,
-    };
-  } catch (error) {
-    console.error("Error fetching public product:", error);
+    const product = await apiFetch<ApiPublicProduct>(
+      `/public/businesses/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
+    );
+    return mapProduct(product);
+  } catch {
     return null;
   }
 };

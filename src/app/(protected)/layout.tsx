@@ -1,7 +1,14 @@
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import SideNav from "@/components/ui/SideNav";
 import { TrialBannerWrapper } from "@/components/plan/trial-banner-wrapper";
 
-const ProtectedLayout = ({ children }: { children: React.ReactNode }) => {
+const ProtectedLayout = async ({ children }: { children: React.ReactNode }) => {
+  const session = await auth();
+  if (session?.user?.role === "SUPER_ADMIN") {
+    redirect("/superadmin/dashboard");
+  }
+
   return (
     <div className="flex min-h-full overflow-hidden">
       <SideNav />

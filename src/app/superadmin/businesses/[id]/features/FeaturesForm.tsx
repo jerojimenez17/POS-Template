@@ -50,6 +50,13 @@ interface FeaturesFormProps {
     hasNegativeStock: boolean;
     maxUsers: number;
     maxProducts: number;
+    maxCashboxes: number;
+    maxClients: number;
+    dailySalesLimit: number;
+    dailyProductsLimit: number;
+    dailyClientsLimit: number;
+    featureOverrides?: Record<string, unknown>;
+    limitOverrides?: Record<string, unknown>;
   };
 }
 
@@ -176,41 +183,100 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
   const [hasNegativeStock, setHasNegativeStock] = useState(initialFeatures.hasNegativeStock);
   const [maxUsers, setMaxUsers] = useState(initialFeatures.maxUsers);
   const [maxProducts, setMaxProducts] = useState(initialFeatures.maxProducts);
+  const [maxCashboxes, setMaxCashboxes] = useState(initialFeatures.maxCashboxes);
+  const [maxClients, setMaxClients] = useState(initialFeatures.maxClients);
 
   // Resolve the selected plan name from planDefinitions for matching
-  const selectedPlanName = planDefinitions.find((p) => p.id === selectedPlanDefinitionId)?.name ?? "";
+  const selectedPlan = planDefinitions.find((p) => p.id === selectedPlanDefinitionId);
+  const selectedPlanName = selectedPlan?.name ?? "";
+
+  const applyPlanValues = (planDef: FeaturesFormProps["planDefinitions"][number] | undefined, fallback?: PlanPreset) => {
+    const features = (planDef?.features ?? {}) as Record<string, unknown>;
+    const limits = (planDef?.limits ?? {}) as Record<string, unknown>;
+    const boolValue = (key: string, fallbackValue: boolean) =>
+      typeof features[key] === "boolean" ? features[key] as boolean : fallbackValue;
+    const numberValue = (key: string, fallbackValue: number) =>
+      typeof limits[key] === "number" ? limits[key] as number : fallbackValue;
+
+    setHasAfipBilling(boolValue("hasAfipBilling", fallback?.hasAfipBilling ?? false));
+    setHasPublicCatalog(boolValue("hasPublicCatalog", fallback?.hasPublicCatalog ?? false));
+    setHasClientLedger(boolValue("hasClientLedger", fallback?.hasClientLedger ?? false));
+    setHasMultiCashbox(boolValue("hasMultiCashbox", fallback?.hasMultiCashbox ?? false));
+    setHasSupplierFilter(boolValue("hasSupplierFilter", fallback?.hasSupplierFilter ?? false));
+    setHasBudget(boolValue("hasBudget", fallback?.hasBudget ?? false));
+    setHasNegativeStock(boolValue("hasNegativeStock", fallback?.hasNegativeStock ?? false));
+    setMaxUsers(numberValue("maxUsers", fallback?.maxUsers ?? 1));
+    setMaxProducts(numberValue("maxProducts", fallback?.maxProducts ?? 100));
+    setMaxCashboxes(numberValue("maxCashboxes", 1));
+    setMaxClients(numberValue("maxClients", 50));
+  };
 
   // Handle preset selection
   const handlePresetSelect = (preset: PlanPreset) => {
     // Find matching PlanDefinition by name
     const planDef = planDefinitions.find((p) => p.name === preset.planName);
-    if (planDef) {
-      setSelectedPlanDefinitionId(planDef.id);
+    if (!planDef) {
+      toast.error(`El plan ${preset.planName} no está definido en el sistema.`);
+      return;
     }
-    setHasAfipBilling(preset.hasAfipBilling);
-    setHasPublicCatalog(preset.hasPublicCatalog);
-    setHasClientLedger(preset.hasClientLedger);
-    setHasMultiCashbox(preset.hasMultiCashbox);
-    setHasSupplierFilter(preset.hasSupplierFilter);
-    setHasBudget(preset.hasBudget);
-    setHasNegativeStock(preset.hasNegativeStock);
-    setMaxUsers(preset.maxUsers);
-    setMaxProducts(preset.maxProducts);
+    setSelectedPlanDefinitionId(planDef.id);
+    applyPlanValues(planDef, preset);
     toast.success(`Preset "${preset.name}" aplicado automáticamente.`);
   };
 
   // Submit action
   const handleSave = () => {
+    const planFeatures = (selectedPlan?.features ?? {}) as Record<string, unknown>;
+    const planLimits = (selectedPlan?.limits ?? {}) as Record<string, unknown>;
+    const featureValues: Record<string, boolean> = {
+      hasAfipBilling,
+      hasPublicCatalog,
+      hasClientLedger,
+      hasMultiCashbox,
+      hasSupplierFilter,
+      hasBudget,
+      hasNegativeStock,
+    };
+    const limitValues: Record<string, number> = {
+      maxUsers,
+      maxProducts,
+      maxCashboxes,
+      maxClients,
+    };
+
+    // Only persist differences from the selected plan. Values already stored
+    // for limits not exposed in this form are preserved.
+    const featureOverrides = {
+      ...Object.fromEntries(
+        Object.entries(initialFeatures.featureOverrides ?? {}).filter(
+          ([key]) => !(key in featureValues),
+        ),
+      ),
+      ...Object.fromEntries(
+        Object.entries(featureValues).filter(([key, value]) => planFeatures[key] !== value),
+      ),
+    } as Record<string, boolean>;
+    const limitOverrides = {
+      ...Object.fromEntries(
+        Object.entries(initialFeatures.limitOverrides ?? {}).filter(
+          ([key]) => !(key in limitValues),
+        ),
+      ),
+      ...Object.fromEntries(
+        Object.entries(limitValues).filter(([key, value]) => planLimits[key] !== value),
+      ),
+    } as Record<string, number>;
+
     startTransition(async () => {
-      const payload = {
+      const result = await updateBusinessPlanAction({
         businessId,
         planDefinitionId: selectedPlanDefinitionId,
-      };
-
-      const result = await updateBusinessPlanAction(payload);
+        featureOverrides,
+        limitOverrides,
+      });
 
       if (result.success) {
-        toast.success("Plan del negocio actualizado con éxito.");
+        toast.success("Plan y overrides del negocio actualizados con éxito.");
         router.refresh();
       } else {
         toast.error(result.error || "Hubo un problema al guardar los cambios.");
@@ -237,6 +303,7 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {PRESETS.map((preset) => {
             const isCurrentPresetSelected = selectedPlanName === preset.planName;
+            const presetLimits = (planDefinitions.find((p) => p.name === preset.planName)?.limits ?? {}) as Record<string, unknown>;
             const matchesExactState =
               isCurrentPresetSelected &&
               preset.hasAfipBilling === hasAfipBilling &&
@@ -244,7 +311,9 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
               preset.hasClientLedger === hasClientLedger &&
               preset.hasMultiCashbox === hasMultiCashbox &&
               preset.maxUsers === maxUsers &&
-              preset.maxProducts === maxProducts;
+              preset.maxProducts === maxProducts &&
+              (typeof presetLimits.maxCashboxes === "number" ? presetLimits.maxCashboxes : 1) === maxCashboxes &&
+              (typeof presetLimits.maxClients === "number" ? presetLimits.maxClients : 50) === maxClients;
 
             return (
               <Card
@@ -539,6 +608,37 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
                   99999 representa capacidad ilimitada.
                 </p>
               </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="maxCashboxes" className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-purple-500" />
+                    Cajas
+                  </Label>
+                  <Input
+                    id="maxCashboxes"
+                    type="number"
+                    min={1}
+                    value={maxCashboxes}
+                    onChange={(e) => setMaxCashboxes(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="text-center font-semibold font-mono"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="maxClients" className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-emerald-500" />
+                    Clientes
+                  </Label>
+                  <Input
+                    id="maxClients"
+                    type="number"
+                    min={1}
+                    value={maxClients}
+                    onChange={(e) => setMaxClients(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="text-center font-semibold font-mono"
+                  />
+                </div>
+              </div>
             </CardContent>
           </div>
 
@@ -547,6 +647,8 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
               <span className="font-semibold text-gray-800 dark:text-gray-300">Resumen de Límites:</span>
               <span>Usuarios Máximos: {maxUsers === 999 ? "Ilimitados" : maxUsers}</span>
               <span>Productos Máximos: {maxProducts === 99999 ? "Ilimitados" : maxProducts}</span>
+              <span>Cajas Máximas: {maxCashboxes}</span>
+              <span>Clientes Máximos: {maxClients}</span>
             </div>
           </div>
         </Card>
@@ -582,6 +684,8 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
                   setHasNegativeStock(initialFeatures.hasNegativeStock);
                   setMaxUsers(initialFeatures.maxUsers);
                   setMaxProducts(initialFeatures.maxProducts);
+                  setMaxCashboxes(initialFeatures.maxCashboxes);
+                  setMaxClients(initialFeatures.maxClients);
                   toast.info("Configuración revertida a los valores guardados.");
                 }}
                 disabled={isPending}

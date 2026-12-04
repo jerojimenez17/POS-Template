@@ -54,13 +54,13 @@ import { getBrands } from "@/actions/brands";
 import { getSubcategories } from "@/actions/subcategories";
 import { getSuppliers, updateProduct } from "@/actions/stock";
 
-import {
+import type {
   Product,
   Supplier,
   Brand,
   Category,
   Subcategory,
-} from "@prisma/client";
+} from "@/types/domain";
 
 export type ProductExtended = Product & {
   supplier?: Supplier | null;

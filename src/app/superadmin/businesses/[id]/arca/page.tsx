@@ -1,11 +1,12 @@
 import { getBusinessArcaData } from "@/actions/arca";
 import { ArcaForm } from "@/components/Superadmin/arca-form";
 import { Button } from "@/components/ui/button";
+import { requireSuperAdminPage } from "@/lib/superadmin";
+import { apiFetch } from "@/lib/api/client";
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ShieldCheck } from "lucide-react";
 
 import { ArcaFieldsSchema } from "@/schemas";
-import { ArcaData } from "@/models/Arca";
 import * as z from "zod";
 
 interface ArcaPageProps {
@@ -15,8 +16,13 @@ interface ArcaPageProps {
 }
 
 export default async function ArcaPage({ params }: ArcaPageProps) {
+  await requireSuperAdminPage();
+
   const { id } = await params;
-  const data: { success?: ArcaData; error?: string } = await getBusinessArcaData(id);
+  const [data, businessInfo] = await Promise.all([
+    getBusinessArcaData(id),
+    apiFetch<{ name: string; slug: string }>(`/admin/businesses/${encodeURIComponent(id)}`).catch(() => null),
+  ]);
 
   if (data.error || !data.success) {
     return (
@@ -47,15 +53,25 @@ export default async function ArcaPage({ params }: ArcaPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center space-x-4">
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/superadmin/businesses">
-            <ChevronLeft className="w-4 h-4 mr-2" />
-            Volver
-          </Link>
-        </Button>
-        <h1 className="text-3xl font-bold">Gestión de ARCA</h1>
-      </div>
+      <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <Button asChild variant="ghost" size="icon" title="Volver a negocios">
+            <Link href="/superadmin/businesses">
+              <ChevronLeft className="h-5 w-5" />
+            </Link>
+          </Button>
+          <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Configuración fiscal</p>
+            <h1 className="text-2xl font-black tracking-tight">ARCA</h1>
+            <p className="text-sm text-muted-foreground">
+              {businessInfo?.name || "Negocio"}{businessInfo?.slug ? ` · ${businessInfo.slug}` : ""}
+            </p>
+          </div>
+        </div>
+      </header>
 
       <ArcaForm businessId={id} initialData={initialData} />
     </div>

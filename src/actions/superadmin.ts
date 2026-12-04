@@ -1,49 +1,52 @@
 "use server";
 
-import { db } from "@/lib/db";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "@/lib/auth";
 import { fail } from "@/lib/action-result";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { z } from "zod";
+
+type ApiPlan = {
+  id: string;
+  name: string;
+};
+
+type ApiBusinessAdmin = {
+  id: string;
+  name: string;
+  slug: string;
+  timezone: string | null;
+  account_status: string;
+  plan_name: string | null;
+  last_payment_date: string | null;
+  trial_ends_at: string | null;
+  created_at: string;
+  updated_at: string;
+  users_count?: number;
+  billed_total?: string;
+  arca_configured?: boolean;
+  feature_overrides?: Record<string, unknown>;
+  limit_overrides?: Record<string, unknown>;
+};
 
 export const promoteToAdmin = async (userId: string, businessName: string, slug: string) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) {
+    return { error: "No autorizado" };
+  }
+
   try {
-    // Check if slug exists
-    const existingBusiness = await db.business.findUnique({
-      where: { slug },
+    await apiFetch("/admin/businesses", {
+      method: "POST",
+      json: { name: businessName, slug, owner_user_id: userId },
     });
-
-    if (existingBusiness) {
-      return { error: "Business slug already exists." };
-    }
-
-    // Transaction to create business and update user
-    await db.$transaction(async (tx) => {
-      // Create Business
-      const business = await tx.business.create({
-        data: {
-          name: businessName,
-          slug: slug,
-          userId: userId, // Set owner
-        },
-      });
-
-      // Update User
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          role: UserRole.ADMIN,
-          businessId: business.id,
-        },
-      });
-    });
-
     revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
     return { success: "User promoted and business created." };
   } catch (error) {
     console.error("Promote Error:", error);
-    return fail("Failed to promote user.");
+    return fail(apiErrorMessage(error, "Failed to promote user."));
   }
 };
 
@@ -55,21 +58,7 @@ export const getAllBusinesses = async () => {
     }
 
     try {
-        const businesses = await db.business.findMany({
-            include: {
-                users: true,
-                _count: {
-                    select: {
-                        users: true,
-                        products: true,
-                        orders: true,
-                    }
-                }
-            },
-            orderBy: {
-                createdAt: 'desc'
-            }
-        });
+        const businesses = await apiFetch<ApiBusinessAdmin[]>("/admin/businesses");
         return { success: businesses };
     } catch (error) {
         console.error("Error fetching businesses:", error);
@@ -85,23 +74,22 @@ export const deleteBusiness = async (businessId: string) => {
     }
 
     try {
-        await db.business.delete({
-            where: {
-                id: businessId
-            }
+        await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}`, {
+            method: "DELETE",
         });
-        
         revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
         return { success: "Negocio eliminado" };
     } catch (error) {
         console.error("Error deleting business:", error);
-        return fail("Error al eliminar negocio");
+        return fail(apiErrorMessage(error, "Error al eliminar negocio"));
     }
 };
 
 export const updateBusinessPlanAction = async (payload: {
   businessId: string;
   planDefinitionId: string;
+  featureOverrides?: Record<string, boolean>;
+  limitOverrides?: Record<string, number>;
 }) => {
   const session = await auth();
 
@@ -110,39 +98,167 @@ export const updateBusinessPlanAction = async (payload: {
   }
 
   try {
-    // Validate PlanDefinition exists
-    const planDef = await db.planDefinition.findUnique({
-      where: { id: payload.planDefinitionId },
-    });
-    if (!planDef) {
+    const plans = await apiFetch<ApiPlan[]>("/admin/plans");
+    const plan = plans.find((item) => item.id === payload.planDefinitionId);
+    if (!plan) {
       return { success: false, error: "Plan no encontrado" };
     }
 
-    await db.$transaction(async (tx) => {
-      const business = await tx.business.findUnique({
-        where: { id: payload.businessId },
-      });
-
-      if (!business) {
-        throw new Error("Negocio no encontrado");
-      }
-
-      await tx.business.update({
-        where: { id: payload.businessId },
-        data: { planDefinitionId: payload.planDefinitionId },
-      });
-    });
+    // Preserve the trial window when the plan assignment does not change it.
+    const business = await apiFetch<ApiBusinessAdmin>(
+      `/admin/businesses/${encodeURIComponent(payload.businessId)}`,
+    );
+    await apiFetch(
+      `/admin/businesses/${encodeURIComponent(payload.businessId)}/entitlements`,
+      {
+        method: "PUT",
+        json: {
+          plan_name: plan.name,
+          trial_ends_at: business.trial_ends_at,
+          ...(payload.featureOverrides !== undefined
+            ? { feature_overrides: payload.featureOverrides }
+            : {}),
+          ...(payload.limitOverrides !== undefined
+            ? { limit_overrides: payload.limitOverrides }
+            : {}),
+        },
+      },
+    );
 
     try {
       revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+      revalidateTag(CACHE_TAGS.BUSINESS, "max");
     } catch {
       // Ignore static generation store missing in test environments
     }
     return { success: true };
   } catch (error) {
-    const err = error as Error;
     console.error("Error updating business plan:", error);
-    return fail(err.message || "Error al actualizar el plan del negocio");
+    return fail(apiErrorMessage(error, "Error al actualizar el plan del negocio"));
   }
 };
 
+
+const newBusinessSchema = z.object({
+  name: z.string().trim().min(1, "El nombre del negocio es obligatorio").max(200),
+  slug: z.string().trim().min(1, "El slug es obligatorio").max(100),
+  timezone: z.string().trim().max(100).optional(),
+  admin_name: z.string().trim().min(1, "El nombre del administrador es obligatorio").max(100),
+  admin_email: z.string().trim().email("El email del administrador no es válido"),
+  admin_password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
+});
+
+const editBusinessSchema = z.object({
+  name: z.string().trim().min(1, "El nombre es obligatorio").max(200),
+  slug: z.string().trim().min(1, "El slug es obligatorio").max(100),
+  timezone: z.string().trim().max(100).optional(),
+});
+
+const customPlanSchema = z.object({
+  features: z.record(z.string(), z.boolean()),
+  limits: z.record(z.string(), z.number().int().min(0)),
+});
+
+export const createBusinessAction = async (input: z.infer<typeof newBusinessSchema>) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = newBusinessSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inválidos");
+
+  try {
+    await apiFetch("/admin/businesses", {
+      method: "POST",
+      json: {
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        timezone: parsed.data.timezone || undefined,
+        admin_name: parsed.data.admin_name,
+        admin_email: parsed.data.admin_email,
+        admin_password: parsed.data.admin_password,
+      },
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Negocio y administrador creados" };
+  } catch (error) {
+    console.error("Create business failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo crear el negocio"));
+  }
+};
+
+export const updateBusinessAction = async (
+  businessId: string,
+  input: z.infer<typeof editBusinessSchema>,
+) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = editBusinessSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inválidos");
+
+  try {
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}`, {
+      method: "PATCH",
+      json: {
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        timezone: parsed.data.timezone || undefined,
+      },
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Negocio actualizado" };
+  } catch (error) {
+    console.error("Update business failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo actualizar el negocio"));
+  }
+};
+
+export const saveCustomPlanAction = async (
+  businessId: string,
+  input: z.infer<typeof customPlanSchema>,
+) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = customPlanSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos del plan inválidos");
+
+  try {
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/custom-plan`, {
+      method: "PUT",
+      json: parsed.data,
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    revalidateTag(CACHE_TAGS.BUSINESS, "max");
+    return { success: "Plan personalizado guardado para el negocio" };
+  } catch (error) {
+    console.error("Custom plan failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo guardar el plan personalizado"));
+  }
+};
+
+
+export interface BusinessAdminUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+  status: string;
+  business_id: string | null;
+  business_name: string | null;
+}
+
+export const getBusinessAdminsAction = async (businessId: string) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  try {
+    const users = await apiFetch<BusinessAdminUser[]>(
+      `/admin/users?business_id=${encodeURIComponent(businessId)}&limit=500`,
+    );
+    return { success: true as const, data: users };
+  } catch (error) {
+    console.error("Business admins query failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudieron cargar los administradores"));
+  }
+};

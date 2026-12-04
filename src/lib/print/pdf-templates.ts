@@ -2,6 +2,8 @@
 
 import { formatInvoiceNumberFull, getBillTypeDisplay, normalizeBillType } from "@/lib/utils/bill-type";
 import { buildReceiptClientData, getDocumentPrintKind, type DocumentPrintKind } from "./receipt-data";
+import { buildFiscalCategoryLines, buildFiscalPrintTax } from "./fiscal";
+import { formatCaeVencimiento } from "@/lib/utils/cae-date";
 
 export interface PDFTemplateOptions {
   qrSvgDataUrl?: string | null;
@@ -66,6 +68,7 @@ export const PDF_STYLES = `
   .doc-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; margin: 14px 0; display: flex; justify-content: space-between; align-items: center; }
   .doc-type { font-size: 16px; font-weight: 700; color: #0f172a; }
   .doc-number { font-size: 11px; color: #64748b; margin-top: 3px; }
+  .doc-receiver { font-size: 10px; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: 0.6px; margin-top: 4px; }
   .doc-meta { font-size: 11px; color: #475569; }
   .doc-meta strong { color: #0f172a; }
 
@@ -188,6 +191,14 @@ export function buildPDFHTML(
   const isPresupuesto = normalizedBillTypeForKind === "Presupuesto";
   const isCreditNote = receiptData.documentKind === "credit-note" || getDocumentPrintKind(receiptData.cae?.cae, receiptData.billType) === "credit-note";
   const isOfficialInvoice = !isPresupuesto && (isCreditNote || getDocumentPrintKind(receiptData.cae?.cae, receiptData.billType) === "official-invoice");
+  const isFiscalInvoice = isOfficialInvoice && !isCreditNote;
+  const fiscalTax = isFiscalInvoice
+    ? buildFiscalPrintTax({
+        billType: receiptData.billType,
+        clientIvaCondition: receiptData.clientIvaCondition,
+        total: receiptData.total,
+      })
+    : undefined;
   const billType = getBillTypeDisplay(receiptData.billType, receiptData.cae?.cae, !isOfficialInvoice);
   const docTitle = getDocTitle(billType);
   const invoiceNumberFormatted = isOfficialInvoice && !isPresupuesto
@@ -228,6 +239,7 @@ export function buildPDFHTML(
       ${receiptData.businessInfo?.condicionIva ? `<div class="info-row"><span class="info-label">Cond. IVA</span><span class="info-value">${escapeHtml(receiptData.businessInfo.condicionIva.replace(/_/g, " "))}</span></div>` : ""}
       ${receiptData.businessInfo?.address ? `<div class="info-row"><span class="info-label">Dirección</span><span class="info-value">${escapeHtml(receiptData.businessInfo.address)}</span></div>` : ""}
       ${inicioStr ? `<div class="info-row"><span class="info-label">Inicio Act.</span><span class="info-value">${escapeHtml(inicioStr)}</span></div>` : ""}
+      ${receiptData.seller ? `<div class="info-row"><span class="info-label">Vendedor</span><span class="info-value">${escapeHtml(receiptData.seller)}</span></div>` : ""}
       <div class="info-row" style="margin-bottom: 0;"><span class="info-label">Pago</span><span class="info-value">${escapeHtml(paidMethod)}</span></div>
     </div>
   `;
@@ -236,6 +248,27 @@ export function buildPDFHTML(
   const discountRow = receiptData.discountAmount
     ? `<div class="total-row discount"><span class="total-label">Descuento (${escapeHtml(receiptData.discount)}%)</span><span class="total-value">-$${formatCurrency(receiptData.discountAmount)}</span></div>`
     : "";
+
+  const fiscalTaxRows = fiscalTax?.showIvaBreakdown
+    ? `<div class="total-row"><span class="total-label">TOT. NETO SIN IVA</span><span class="total-value">$${formatCurrency(fiscalTax.net)}</span></div>
+       ${fiscalTax.ivaGroups.map((group) => `<div class="total-row"><span class="total-label">SUBTOT. ${group.rate}%</span><span class="total-value">$${formatCurrency(group.base)}</span></div><div class="total-row"><span class="total-label">IVA ${group.rate}%</span><span class="total-value">$${formatCurrency(group.amount)}</span></div>`).join("")}`
+    : fiscalTax?.isExempt
+      ? `<div class="total-row"><span class="total-label">EXENTO</span><span class="total-value">$${formatCurrency(fiscalTax.exempt)}</span></div>`
+      : fiscalTax && fiscalTax.ivaContained > 0
+        ? `<div class="total-row"><span class="total-label">IVA Contenido</span><span class="total-value">$${formatCurrency(fiscalTax.ivaContained)}</span></div><div class="total-row"><span class="total-label">Otros Impuestos Nacionales Indirectos</span><span class="total-value">$${formatCurrency(fiscalTax.otherTaxes)}</span></div>`
+        : "";
+
+  const fiscalLegendHtml = fiscalTax && fiscalTax.legends.length > 0
+    ? fiscalTax.legends.map((legend) => `<div>${escapeHtml(legend)}</div>`).join("")
+    : "";
+  const fiscalCategoryLines = fiscalTax
+    ? buildFiscalCategoryLines(fiscalTax, {
+        billTypeLabel: billType,
+        pointOfSale: pointOfSale ?? receiptData.pointOfSale ?? receiptData.cae?.ptoVenta,
+        invoiceNumber: invoiceNumber ?? receiptData.invoiceNumber,
+        date: receiptData.date,
+      })
+    : [];
 
   // ——— CAE section (official invoices only) ———
   const caeSection = isOfficialInvoice && receiptData.cae
@@ -246,10 +279,7 @@ export function buildPDFHTML(
         <div class="cae-body">
           <div class="cae-title">Comprobante Autorizado</div>
           <div class="cae-row"><strong>CAE:</strong> ${escapeHtml(receiptData.cae.cae)}</div>
-          <div class="cae-row"><strong>Vencimiento:</strong> ${escapeHtml(receiptData.cae.vencimiento)}</div>
-          <div class="cae-legal">
-            El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal para Pequeños Contribuyentes (Ley N°27.618).
-          </div>
+          <div class="cae-row"><strong>Vencimiento:</strong> ${escapeHtml(formatCaeVencimiento(receiptData.cae.vencimiento))}</div>
         </div>
       </div>`
     : "";
@@ -268,6 +298,25 @@ export function buildPDFHTML(
   );
   const table = (rows: string) => `<table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${rows}</tbody></table>`;
 
+  const summaryHtml = `
+      <div class="totals-section">
+        <div class="total-row"><span class="total-label">Subtotal</span><span class="total-value">$${formatCurrency(subtotal)}</span></div>
+        ${discountRow}
+        ${fiscalTaxRows}
+        <div class="total-row grand-total"><span>TOTAL</span><span>$${formatCurrency(receiptData.total)}</span></div>
+      </div>
+
+      ${fiscalLegendHtml ? `<div class="cae-legal">${fiscalLegendHtml}</div>` : ""}
+
+      ${caeSection}
+
+      <div class="footer">
+        <div class="thanks">${isPresupuesto ? "Presupuesto — No válido como factura" : "¡Gracias por su compra!"}</div>
+      </div>
+  `;
+
+  const lastExtraPageIndex = itemPages.length - 2;
+
   return `
     <div class="invoice-container" style="max-width: 100%;">
       <div class="pdf-page">
@@ -279,7 +328,8 @@ export function buildPDFHTML(
       <div class="doc-box">
         <div class="doc-box-left">
           <div class="doc-type">${docTitle}</div>
-          ${invoiceNumberFormatted ? `<div class="doc-number">N° ${invoiceNumberFormatted}</div>` : ""}
+          ${invoiceNumberFormatted ? `<div class="doc-number">N\u00b0 ${invoiceNumberFormatted}</div>` : ""}
+          ${fiscalCategoryLines.length > 0 ? `<div class="doc-receiver">${fiscalCategoryLines.map((line) => `<div>${escapeHtml(line)}</div>`).join("")}</div>` : ""}
         </div>
         <div class="doc-box-right">
           <div class="doc-meta"><strong>Fecha:</strong> ${formatDate(receiptData.date)}</div>
@@ -288,27 +338,15 @@ export function buildPDFHTML(
 
       <div class="info-grid">
         ${clientInfo}
-        ${isCreditNote && receiptData.originalAssociation ? `<div class="info-section"><div class="info-section-title">Comprobante original asociado</div><div class="info-row"><span class="info-label">Tipo:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.billType)}</span></div><div class="info-row"><span class="info-label">Número:</span><span class="info-value">${escapeHtml(formatInvoiceNumberFull(receiptData.originalAssociation.number, receiptData.originalAssociation.pointOfSale))}</span></div><div class="info-row"><span class="info-label">CAE original:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.cae)}</span></div></div>` : ""}
+        ${isCreditNote && receiptData.originalAssociation ? `<div class="info-section"><div class="info-section-title">Comprobante original asociado</div><div class="info-row"><span class="info-label">Tipo:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.billType)}</span></div><div class="info-row"><span class="info-label">N?mero:</span><span class="info-value">${escapeHtml(formatInvoiceNumberFull(receiptData.originalAssociation.number, receiptData.originalAssociation.pointOfSale))}</span></div><div class="info-row"><span class="info-label">CAE original:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.cae)}</span></div></div>` : ""}
         ${businessInfo}
       </div>
 
       ${table(itemPages[0] ?? "")}
+      ${itemPages.length === 1 ? summaryHtml : ""}
       </div>
-      ${itemPages.slice(1).map((rows) => `<div class="pdf-page">${table(rows)}</div>`).join("")}
-      <div class="pdf-page">
-
-      <div class="totals-section">
-        <div class="total-row"><span class="total-label">Subtotal</span><span class="total-value">$${formatCurrency(subtotal)}</span></div>
-        ${discountRow}
-        <div class="total-row grand-total"><span>TOTAL</span><span>$${formatCurrency(receiptData.total)}</span></div>
-      </div>
-
-      ${caeSection}
-
-      <div class="footer">
-        <div class="thanks">${isPresupuesto ? "Presupuesto — No válido como factura" : "¡Gracias por su compra!"}</div>
-      </div>
-      </div>
+      ${itemPages.slice(1).map((rows, index) => `<div class="pdf-page">${table(rows)}${index === lastExtraPageIndex ? summaryHtml : ""}</div>`).join("")}
     </div>
   `;
+
 }

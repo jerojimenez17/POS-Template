@@ -1,4 +1,5 @@
-import { UserRole, BusinessStatus } from "@prisma/client";
+import type { BusinessStatus } from "@/types/domain";
+import type { UserRole } from "@/lib/roles";
 import { type DefaultSession } from "next-auth";
 
 export type ExtendedUser = DefaultSession["user"] & {

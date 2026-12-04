@@ -27,11 +27,12 @@ type CheckoutFormValues = z.infer<typeof checkoutSchema>;
 
 interface CheckoutFormProps {
   businessId: string;
+  businessSlug: string;
   onSuccess: () => void;
   onCancel: () => void;
 }
 
-export function CheckoutForm({ businessId, onSuccess, onCancel }: CheckoutFormProps) {
+export function CheckoutForm({ businessId, businessSlug, onSuccess, onCancel }: CheckoutFormProps) {
   const { cartState, removeAll } = useContext(CartContext);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -75,6 +76,7 @@ export function CheckoutForm({ businessId, onSuccess, onCancel }: CheckoutFormPr
 
       const result = await createPublicOrder({
         businessId,
+        businessSlug,
         client: {
           dni: data.dni,
           name: data.name,

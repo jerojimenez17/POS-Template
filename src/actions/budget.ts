@@ -1,12 +1,12 @@
 "use server";
 
-import { db } from "@/lib/db";
 import { auth } from "@/auth";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { fail } from "@/lib/action-result";
+import { requireFeature } from "@/lib/auth-gates";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { pusherServer } from "@/lib/pusher-server";
-import { fail } from "@/lib/action-result";
-import { requireFeature } from "@/lib/auth-gates";
 
 interface BudgetProduct {
   id: string;
@@ -29,6 +29,10 @@ interface BudgetInput {
   products: BudgetProduct[];
 }
 
+type ApiQuotation = {
+  id: string;
+};
+
 export const createBudgetAction = async (input: BudgetInput) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
@@ -36,50 +40,42 @@ export const createBudgetAction = async (input: BudgetInput) => {
 
   const featureCheck = await requireFeature("hasBudget");
   if (!featureCheck.success) {
-    return { error: featureCheck.error || "Esta funcionalidad no está disponible en tu plan actual." };
+    return {
+      error:
+        featureCheck.error ||
+        "Esta funcionalidad no está disponible en tu plan actual.",
+    };
   }
 
   try {
-    const discountPercent = Number(input.discount) || 0;
-    const total = input.totalWithDiscount || input.total;
-    const discountAmount = input.total * discountPercent * 0.01;
-
-    const order = await db.order.create({
-      data: {
-        total: total,
-        seller: input.seller,
-        status: "pendiente",
-        paidStatus: "inpago",
-        paymentMethod: input.paidMethod || "Efectivo",
-        discountPercentage: discountPercent,
-        discountAmount: discountAmount,
-        businessId: businessId,
-        clientId: input.clientId || null,
-        clientIvaCondition: input.clientIvaCondition,
-        clientDocumentNumber: input.clientDocumentNumber,
-        items: {
-          create: input.products.map((p) => ({
-            productId: p.id,
-            code: p.code,
-            description: p.description,
-            costPrice: p.price || 0,
-            price: p.salePrice ?? p.price ?? 0,
-            quantity: p.amount,
-            subTotal: (p.salePrice ?? p.price ?? 0) * p.amount,
-          })),
-        },
+    const quotation = await apiFetch<ApiQuotation>("/quotations", {
+      method: "POST",
+      json: {
+        items: input.products.map((product) => ({
+          product_id: product.id,
+          quantity: product.amount,
+        })),
+        discount_percentage: Number(input.discount) || 0,
+        client_id: input.clientId || null,
+        seller: input.seller || null,
+        notes: null,
       },
-      include: { items: true },
     });
 
-    await pusherServer.trigger(`orders-${businessId}`, "orders-update", {});
-
+    try {
+      await pusherServer.trigger(
+        `orders-${businessId}`,
+        "orders-update",
+        {},
+      );
+    } catch {
+      // Pusher is best-effort.
+    }
     revalidateTag(CACHE_TAGS.ORDERS, "max");
     revalidateTag(CACHE_TAGS.SALES, "max");
-
-    return { success: true, orderId: order.id };
+    return { success: true, orderId: quotation.id };
   } catch (error) {
     console.error("Error creating budget:", error);
-    return fail("Error al crear el presupuesto");
+    return fail(apiErrorMessage(error, "Error al crear el presupuesto"));
   }
 };

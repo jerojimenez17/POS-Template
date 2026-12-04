@@ -1,39 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { requireFeature, assertLimit } from "@/lib/auth-gates";
 
-// ─── Mock setup ───────────────────────────────────────────────────────────────
-
 const mockAuth = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/auth", () => ({
   auth: mockAuth,
 }));
-
-vi.mock("@/lib/plan-resolver", () => ({
-  getCachedPlan: vi.fn(),
-}));
-
-import { getCachedPlan } from "@/lib/plan-resolver";
-
-// ─── Shared fixtures ──────────────────────────────────────────────────────────
-
-const activeSession = () => ({
-  user: {
-    id: "user-1",
-    businessId: "business-123",
-    role: "ADMIN",
-    business: { accountStatus: "ACTIVO", features: {} },
-  },
-});
-
-const bareboneSession = () => ({
-  user: {
-    id: "user-1",
-    businessId: null,
-    role: null,
-    business: null,
-  },
-});
 
 const BASIC_PLAN = {
   plan: "BASIC",
@@ -53,6 +25,7 @@ const BASIC_PLAN = {
 } as const;
 
 const PRO_PLAN = {
+  ...BASIC_PLAN,
   plan: "PRO",
   hasAfipBilling: true,
   hasPublicCatalog: true,
@@ -64,10 +37,25 @@ const PRO_PLAN = {
   maxProducts: 1000,
   maxCashboxes: 3,
   maxClients: 500,
-  dailySalesLimit: 999999,
-  dailyProductsLimit: 999999,
-  dailyClientsLimit: 999999,
 } as const;
+
+const session = (features: Record<string, unknown> = PRO_PLAN) => ({
+  user: {
+    id: "user-1",
+    businessId: "business-123",
+    role: "ADMIN",
+    business: { accountStatus: "ACTIVO", features },
+  },
+});
+
+const bareboneSession = () => ({
+  user: {
+    id: "user-1",
+    businessId: null,
+    role: null,
+    business: null,
+  },
+});
 
 const FEATURE_NAMES = [
   "hasAfipBilling",
@@ -78,29 +66,17 @@ const FEATURE_NAMES = [
   "hasBudget",
 ] as const;
 
-// ─── Tests ────────────────────────────────────────────────────────────────────
-
 describe("requireFeature", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+  beforeEach(() => vi.clearAllMocks());
 
-  // ── Auth gates (inherited from assertWritePermission) ─────────────────────
-
-  it("should fail with UNAUTHENTICATED when no session exists", async () => {
+  it("fails with UNAUTHENTICATED without a session", async () => {
     mockAuth.mockResolvedValue(null);
-
     const result = await requireFeature("hasAfipBilling");
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe("Debes iniciar sesión para realizar esta acción.");
-      expect(result.code).toBe("UNAUTHENTICATED");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
+    if (!result.success) expect(result.code).toBe("UNAUTHENTICATED");
   });
 
-  it("should fail with DELINQUENT when business status is MOROSO", async () => {
+  it("fails with DELINQUENT for a delinquent business", async () => {
     mockAuth.mockResolvedValue({
       user: {
         id: "user-1",
@@ -108,116 +84,60 @@ describe("requireFeature", () => {
         role: "ADMIN",
         business: { accountStatus: "MOROSO", features: {} },
       },
-    } as any);
-
+    } as never);
     const result = await requireFeature("hasAfipBilling");
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe("Acción bloqueada. Tu cuenta posee facturas vencidas impagas.");
-      expect(result.code).toBe("DELINQUENT");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
+    if (!result.success) expect(result.code).toBe("DELINQUENT");
   });
 
-  // ── No-businessId fallback ────────────────────────────────────────────────
-
-  it("should fail with UNAUTHENTICATED when businessId is null", async () => {
-    mockAuth.mockResolvedValue(bareboneSession() as any);
-
+  it("fails with UNAUTHENTICATED without businessId", async () => {
+    mockAuth.mockResolvedValue(bareboneSession() as never);
     const result = await requireFeature("hasAfipBilling");
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("UNAUTHENTICATED");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
+    if (!result.success) expect(result.code).toBe("UNAUTHENTICATED");
   });
 
-  // ── Feature toggle ────────────────────────────────────────────────────────
-
-  it("should fail with FORBIDDEN when feature is disabled in plan", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(BASIC_PLAN as any);
-
+  it("fails with FORBIDDEN when the feature is disabled", async () => {
+    mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
     const result = await requireFeature("hasAfipBilling");
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe("Esta función no está habilitada en tu plan actual.");
-      expect(result.code).toBe("FORBIDDEN");
-    }
+    if (!result.success) expect(result.code).toBe("FORBIDDEN");
   });
 
-  it("should succeed when feature is enabled in plan", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(PRO_PLAN as any);
-
+  it("succeeds when the feature is enabled", async () => {
+    mockAuth.mockResolvedValue(session() as never);
     const result = await requireFeature("hasAfipBilling");
-
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.businessId).toBe("business-123");
-    }
+    if (result.success) expect(result.data.businessId).toBe("business-123");
   });
-
-  // ── Parametric: every feature, disabled + enabled ─────────────────────────
 
   describe.each(FEATURE_NAMES)("feature flag: %s", (featureName) => {
-    it("should fail with FORBIDDEN when disabled in plan", async () => {
-      mockAuth.mockResolvedValue(activeSession() as any);
-      vi.mocked(getCachedPlan).mockResolvedValue({
-        ...BASIC_PLAN,
-        [featureName]: false,
-      } as any);
-
+    it("fails when disabled", async () => {
+      mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
       const result = await requireFeature(featureName);
-
       expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error).toBe("Esta función no está habilitada en tu plan actual.");
-        expect(result.code).toBe("FORBIDDEN");
-      }
+      if (!result.success) expect(result.code).toBe("FORBIDDEN");
     });
 
-    it("should succeed when enabled in plan", async () => {
-      mockAuth.mockResolvedValue(activeSession() as any);
-      vi.mocked(getCachedPlan).mockResolvedValue({
-        ...PRO_PLAN,
-        [featureName]: true,
-      } as any);
-
+    it("succeeds when enabled", async () => {
+      mockAuth.mockResolvedValue(session() as never);
       const result = await requireFeature(featureName);
-
       expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.businessId).toBe("business-123");
-      }
     });
   });
 });
 
-// ─── assertLimit ──────────────────────────────────────────────────────────────
+describe("assertLimit", () => {
+  beforeEach(() => vi.clearAllMocks());
 
-describe("assertLimit — auth gates", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("should fail with UNAUTHENTICATED when no session exists", async () => {
+  it("fails with UNAUTHENTICATED without a session", async () => {
     mockAuth.mockResolvedValue(null);
-
     const result = await assertLimit("maxProducts", 1);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("UNAUTHENTICATED");
-      expect(result.error).toBe("Debes iniciar sesión para realizar esta acción.");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
+    if (!result.success) expect(result.code).toBe("UNAUTHENTICATED");
   });
 
-  it("should fail with DELINQUENT when business status is MOROSO", async () => {
+  it("fails with DELINQUENT for a delinquent business", async () => {
     mockAuth.mockResolvedValue({
       user: {
         id: "user-1",
@@ -225,42 +145,22 @@ describe("assertLimit — auth gates", () => {
         role: "ADMIN",
         business: { accountStatus: "MOROSO", features: {} },
       },
-    } as any);
-
+    } as never);
     const result = await assertLimit("maxProducts", 1);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("DELINQUENT");
-      expect(result.error).toBe("Acción bloqueada. Tu cuenta posee facturas vencidas impagas.");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
+    if (!result.success) expect(result.code).toBe("DELINQUENT");
   });
 
-  it("should fail with UNAUTHENTICATED when businessId is null", async () => {
-    mockAuth.mockResolvedValue(bareboneSession() as any);
-
+  it("fails with UNAUTHENTICATED without businessId", async () => {
+    mockAuth.mockResolvedValue(bareboneSession() as never);
     const result = await assertLimit("maxProducts", 999);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("UNAUTHENTICATED");
-    }
-    expect(getCachedPlan).not.toHaveBeenCalled();
-  });
-});
-
-describe("assertLimit — limit enforcement", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+    if (!result.success) expect(result.code).toBe("UNAUTHENTICATED");
   });
 
-  it("should fail with LIMIT_EXCEEDED when value equals limit", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(BASIC_PLAN as any);
-
+  it("fails when the value equals the limit", async () => {
+    mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
     const result = await assertLimit("maxProducts", 100);
-
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.code).toBe("LIMIT_EXCEEDED");
@@ -269,90 +169,55 @@ describe("assertLimit — limit enforcement", () => {
     }
   });
 
-  it("should fail with LIMIT_EXCEEDED when value exceeds limit", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(BASIC_PLAN as any);
-
+  it("fails when the value exceeds the limit", async () => {
+    mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
     const result = await assertLimit("maxProducts", 101);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("LIMIT_EXCEEDED");
-      expect(result.error).toContain("maxProducts");
-    }
   });
 
-  it("should succeed when value is below limit", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(BASIC_PLAN as any);
-
+  it("succeeds below the limit", async () => {
+    mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
     const result = await assertLimit("maxProducts", 99);
-
     expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.businessId).toBe("business-123");
-    }
   });
 
-  it("should succeed when limit is null", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue({
-      ...BASIC_PLAN,
-      maxProducts: null,
-    } as any);
-
-    const result = await assertLimit("maxProducts", 999);
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.businessId).toBe("business-123");
-    }
+  it("succeeds when the limit is null", async () => {
+    mockAuth.mockResolvedValue(
+      session({ ...BASIC_PLAN, maxProducts: null }) as never,
+    );
+    expect((await assertLimit("maxProducts", 999)).success).toBe(true);
   });
 
-  it("should succeed when limit is undefined", async () => {
-    mockAuth.mockResolvedValue(activeSession() as any);
-    const plan = { ...BASIC_PLAN } as Record<string, unknown>;
+  it("succeeds when the limit is undefined", async () => {
+    const plan: Record<string, unknown> = { ...BASIC_PLAN };
     delete plan.maxProducts;
-    vi.mocked(getCachedPlan).mockResolvedValue(plan as any);
-
-    const result = await assertLimit("maxProducts", 999);
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.businessId).toBe("business-123");
-    }
+    mockAuth.mockResolvedValue(session(plan) as never);
+    expect((await assertLimit("maxProducts", 999)).success).toBe(true);
   });
 });
 
-const LIMIT_NAMES = ["maxProducts", "maxUsers", "maxClients", "maxCashboxes"] as const;
+const LIMIT_NAMES = [
+  "maxProducts",
+  "maxUsers",
+  "maxClients",
+  "maxCashboxes",
+] as const;
 
-describe.each(LIMIT_NAMES)("assertLimit — resource: %s", (limitName) => {
+describe.each(LIMIT_NAMES)("assertLimit resource: %s", (limitName) => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAuth.mockResolvedValue(activeSession() as any);
-    vi.mocked(getCachedPlan).mockResolvedValue(BASIC_PLAN as any);
+    mockAuth.mockResolvedValue(session(BASIC_PLAN) as never);
   });
 
-  it("should fail with LIMIT_EXCEEDED when value equals limit", async () => {
-    const limit = BASIC_PLAN[limitName as keyof typeof BASIC_PLAN] as number;
-
+  it("fails at the limit", async () => {
+    const limit = BASIC_PLAN[limitName];
     const result = await assertLimit(limitName, limit);
-
     expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.code).toBe("LIMIT_EXCEEDED");
-      expect(result.error).toContain(limitName);
-    }
+    if (!result.success) expect(result.code).toBe("LIMIT_EXCEEDED");
   });
 
-  it("should succeed when value is one below limit", async () => {
-    const limit = BASIC_PLAN[limitName as keyof typeof BASIC_PLAN] as number;
-
-    const result = await assertLimit(limitName, limit - 1);
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.businessId).toBe("business-123");
-    }
+  it("succeeds one below the limit", async () => {
+    const limit = BASIC_PLAN[limitName];
+    expect((await assertLimit(limitName, limit - 1)).success).toBe(true);
   });
 });

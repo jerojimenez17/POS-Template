@@ -69,7 +69,7 @@ const SearchBillHeader = ({ initialParams, canViewAllSellers = false, directVisi
     <header className="p-4 md:p-6 border-b bg-white dark:bg-gray-900 flex items-center justify-between gap-4 shrink-0">
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" asChild>
-          <Link href="/report" title="Volver">
+          <Link href="/" title="Volver">
             <ArrowLeft className="h-5 w-5" />
           </Link>
         </Button>
@@ -78,7 +78,7 @@ const SearchBillHeader = ({ initialParams, canViewAllSellers = false, directVisi
             <Search className="h-5 w-5 text-blue-500" />
           </div>
           <div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight">Consultar Ventas</h1>
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight">Ventas</h1>
             <p className="text-sm text-gray-500 hidden sm:block">Buscá y filtrá comprobantes emitidos</p>
           </div>
         </div>

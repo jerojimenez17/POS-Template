@@ -10,6 +10,7 @@ export default interface BillState {
   total: number;
   totalWithDiscount: number;
   seller: string;
+  sellerName?: string;
   discount: number;
   date: Date;
   typeDocument: string;

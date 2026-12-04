@@ -21,7 +21,7 @@ export default async function PublicCatalogPage({ params }: Props) {
   let catalogEnabled = true;
 
   try {
-    products = await getPublicProductsByBusinessId(business.id);
+    products = await getPublicProductsByBusinessId(business.id, businessSlug);
   } catch {
     catalogEnabled = false;
   }
@@ -79,7 +79,7 @@ export default async function PublicCatalogPage({ params }: Props) {
       business={{ name: business.name, logo: business.logo }}
       businessSlug={businessSlug}
     />
-    <PublicCart businessId={business.id} />
+    <PublicCart businessId={business.id} businessSlug={businessSlug} />
     </>
   );
 }

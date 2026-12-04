@@ -37,7 +37,7 @@ import { useRouter } from "next/navigation";
 import { FeatureBlockedModal } from "@/components/ui/feature-blocked-modal";
 import { parsePlanError } from "@/lib/plan-error";
 import { UserType } from "@/components/admin/users-table";
-import { CashBox } from "@prisma/client";
+import type { CashBox } from "@/types/domain";
 
 interface UserModalProps {
   isOpen: boolean;

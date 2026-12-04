@@ -1,28 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { openSession, closeSession } from "@/actions/cashbox";
-//disable eslit any type for this file
-/* eslint-disable @typescript-eslint/no-explicit-any */
-vi.mock("@/lib/db", () => ({
-  db: {
-    cashboxSession: {
-      findFirst: vi.fn(),
-      count: vi.fn().mockResolvedValue(0),
-      create: vi.fn(),
-      update: vi.fn(),
-    },
-    cashBox: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
-    },
-    user: {
-      findUnique: vi.fn().mockResolvedValue({ cashboxId: "cashbox-1" }),
-    },
-    order: {
-      findMany: vi.fn(),
-    },
-    saleReturn: {
-      findMany: vi.fn(),
-    },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { closeSession, openSession } from "@/actions/cashbox";
+
+vi.mock("@/lib/api/client", () => ({
+  apiFetch: vi.fn(),
+  apiErrorMessage: vi.fn((error: unknown, fallback: string) =>
+    error instanceof Error ? error.message : fallback,
+  ),
+  ApiRequestError: class ApiRequestError extends Error {
+    status: number;
+    code: string;
+
+    constructor(status = 500, code = "API_ERROR", message = "API error") {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
   },
 }));
 
@@ -39,129 +31,119 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/auth-gates", () => ({
   assertWritePermission: vi.fn().mockResolvedValue({ success: true }),
-  requireFeature: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-describe("Cashbox Sessions - Server Actions", () => {
-  beforeEach(async () => {
+const apiSession = {
+  id: "session-1",
+  cashbox_id: "cashbox-1",
+  user_id: "user-1",
+  business_id: "business-123",
+  status: "OPEN",
+  start_time: "2026-12-01T10:00:00Z",
+  end_time: null,
+  initial_balance: "1000.00",
+  final_balance: null,
+  z_report: null,
+};
+
+describe("Cashbox Sessions Server Actions", () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    const { db } = await import("@/lib/db");
-    (db.cashboxSession.count as any).mockResolvedValue(0);
-    (db.user.findUnique as any).mockResolvedValue({ cashboxId: "cashbox-1" });
   });
 
   describe("openSession", () => {
-    it("should successfully open a session if no active session exists", async () => {
-      const { db } = await import("@/lib/db");
-
-      // Mock no active session
-      (db.cashboxSession.findFirst as any).mockResolvedValue(null);
-
-      // Mock creation
-      const newSession = {
-        id: "session-1",
-        userId: "user-1",
-        cashboxId: "cashbox-1",
-        businessId: "business-123",
-        initialBalance: 1000,
-        status: "OPEN",
-      };
-      (db.cashboxSession.create as any).mockResolvedValue(newSession);
+    it("opens a session through the API", async () => {
+      const { apiFetch } = await import("@/lib/api/client");
+      (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(apiSession);
 
       const result = await openSession(1000);
 
       expect(result.success).toBe(true);
-      expect((result as any).session?.id).toBe("session-1");
-      expect(db.cashboxSession.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            initialBalance: 1000,
-            status: "OPEN",
-          }),
-        })
+      expect((result as { session?: { id: string } }).session?.id).toBe(
+        "session-1",
       );
-    });
-
-    it("should return an error if a session is already open", async () => {
-      const { db } = await import("@/lib/db");
-
-      // Mock an existing open session
-      (db.cashboxSession.findFirst as any).mockResolvedValue({ id: "session-existing", status: "OPEN" });
-
-      const result = await openSession(1000);
-
-      expect((result as any).error).toBe("Ya existe una sesión abierta.");
-      expect(db.cashboxSession.create).not.toHaveBeenCalled();
-    });
-
-    it("should return an error if the user has no cashbox assigned", async () => {
-      const { db } = await import("@/lib/db");
-      const authModule = await import("../../../auth");
-      // Change auth mock for this test
-      (authModule.auth as any).mockResolvedValueOnce({
-        user: { id: "user-no-cashbox", businessId: "business-123", cashboxId: null },
+      expect(apiFetch).toHaveBeenCalledWith("/cash-sessions", {
+        method: "POST",
+        json: { initial_balance: 1000 },
       });
-      // Also mock user DB lookup to return no cashbox
-      (db.user.findUnique as any).mockResolvedValueOnce({ cashboxId: null });
+    });
+
+    it("returns the API error when a session already exists", async () => {
+      const { apiFetch, ApiRequestError } = await import("@/lib/api/client");
+      (apiFetch as ReturnType<typeof vi.fn>).mockRejectedValue(
+        new (ApiRequestError as new (
+          status: number,
+          code: string,
+          message: string,
+        ) => Error)(409, "CONFLICT", "Ya existe una sesión abierta."),
+      );
 
       const result = await openSession(1000);
 
-      expect((result as any).error).toBe("No tienes una caja asignada.");
+      expect((result as { error?: string }).error).toBe(
+        "Ya existe una sesión abierta.",
+      );
     });
   });
 
   describe("closeSession", () => {
-    it("should close the active session and generate a Z-Report", async () => {
-      const { db } = await import("@/lib/db");
-
-      // Mock active session
-      const activeSession = {
-        id: "session-1",
-        cashboxId: "cashbox-1",
-        status: "OPEN",
-        initialBalance: 1000,
-      };
-      (db.cashboxSession.findFirst as any).mockResolvedValue(activeSession);
-
-      // Mock orders for Z-Report calculation
-      (db.order.findMany as any).mockResolvedValue([
-        { total: 500, discountAmount: 0, paymentMethod: "Efectivo", paymentMethod2: null, totalMethod2: null },
-        { total: 300, discountAmount: 0, paymentMethod: "Tarjeta", paymentMethod2: null, totalMethod2: null },
-      ]);
-      (db.saleReturn.findMany as any).mockResolvedValue([]);
-
-      // Mock update
-      (db.cashboxSession.update as any).mockResolvedValue({
-        ...activeSession,
-        status: "CLOSED",
-        finalBalance: 1800,
-      });
+    it("closes the active session and maps the API Z-Report", async () => {
+      const { apiFetch } = await import("@/lib/api/client");
+      (apiFetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(apiSession)
+        .mockResolvedValueOnce([
+          {
+            id: "cashbox-1",
+            name: "Caja A",
+            total: "1000.00",
+            updated_at: "2026-12-01T10:00:00Z",
+          },
+        ])
+        .mockResolvedValueOnce({
+          session_id: "session-1",
+          total_sales: "800.00",
+          total_discounts: "0.00",
+          total_returns: "0.00",
+          net_total: "800.00",
+          order_count: 2,
+          return_count: 0,
+          payment_methods: { Efectivo: "500.00", Tarjeta: "300.00" },
+          expected_final_balance: "1500.00",
+          declared_final_balance: "1800.00",
+          difference: "300.00",
+        });
 
       const result = await closeSession(1800);
 
       expect(result.success).toBe(true);
-      expect(db.cashboxSession.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "session-1" },
-          data: expect.objectContaining({
-            status: "CLOSED",
-            finalBalance: 1800,
-            zReport: expect.any(Object), // Should contain calculated totals
-          }),
-        })
+      expect((result as { zReport?: { totalSales: number } }).zReport?.totalSales).toBe(
+        800,
       );
+      expect((result as { session?: { status: string } }).session?.status).toBe(
+        "CLOSED",
+      );
+      expect(apiFetch).toHaveBeenCalledWith("/cash-sessions/session-1/close", {
+        method: "POST",
+        json: { final_balance: 1800 },
+      });
     });
 
-    it("should return an error if there is no active session", async () => {
-      const { db } = await import("@/lib/db");
-
-      // Mock no active session
-      (db.cashboxSession.findFirst as any).mockResolvedValue(null);
+    it("returns an error when there is no active session", async () => {
+      const { apiFetch, ApiRequestError } = await import("@/lib/api/client");
+      (apiFetch as ReturnType<typeof vi.fn>).mockRejectedValue(
+        new (ApiRequestError as new (
+          status: number,
+          code: string,
+          message: string,
+        ) => Error)(404, "NOT_FOUND", "No hay sesión"),
+      );
 
       const result = await closeSession(1000);
 
-      expect((result as any).error).toBe("No hay ninguna sesión abierta.");
-      expect(db.cashboxSession.update).not.toHaveBeenCalled();
+      expect((result as { error?: string }).error).toBe(
+        "No hay ninguna sesión abierta.",
+      );
+      expect(apiFetch).toHaveBeenCalledTimes(1);
     });
   });
 });

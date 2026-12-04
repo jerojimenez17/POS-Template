@@ -50,6 +50,7 @@
     "scripts",
     "tests",
     "ai",
+    "sdd",
     "e2e",
     "src/__tests__",
     "**/__tests__"

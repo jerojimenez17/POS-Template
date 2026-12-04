@@ -1,14 +1,52 @@
 "use server";
 
-import { db } from "@/lib/db";
+import type { JsonValue } from "@/types/domain";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-import { auth } from "@/auth";
-import { assertWritePermission } from "@/lib/auth-gates";
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import {
   supplierExcelColumnMappingSchema,
   type SupplierExcelColumnMapping,
 } from "@/lib/supplier-excel-column-mapping";
+
+type ApiSupplier = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  discount: string;
+  iva: string;
+  gain: string;
+  creation_date: string;
+};
+
+export type Supplier = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  discount: number;
+  iva: number;
+  gain: number;
+  creation_date: Date;
+  businessId: string;
+  excelColumnMapping: JsonValue;
+};
+
+function mapSupplier(supplier: ApiSupplier): Supplier {
+  return {
+    id: supplier.id,
+    name: supplier.name,
+    email: supplier.email,
+    phone: supplier.phone,
+    discount: Number(supplier.discount),
+    iva: Number(supplier.iva),
+    gain: Number(supplier.gain),
+    creation_date: new Date(supplier.creation_date),
+    businessId: "",
+    excelColumnMapping: null,
+  };
+}
 
 export const createSupplier = async (data: {
   name: string;
@@ -18,44 +56,31 @@ export const createSupplier = async (data: {
   iva?: number;
   gain?: number;
 }) => {
-  const session = await auth();
-  if (!session?.user?.businessId) return { error: "No autorizado" };
-
-  const permission = await assertWritePermission();
-  if (!permission.success) return { error: permission.error, code: permission.code };
-
   try {
-    const supplier = await db.supplier.create({
-      data: {
+    const supplier = await apiFetch<ApiSupplier>("/suppliers", {
+      method: "POST",
+      json: {
         name: data.name,
         email: data.email,
         phone: data.phone,
-        discount: data.discount || 0,
-        iva: data.iva || 0,
-        gain: data.gain || 0,
-        business: { connect: { id: session.user.businessId } },
+        discount: data.discount ?? 0,
+        iva: data.iva ?? 0,
+        gain: data.gain ?? 0,
       },
     });
     revalidateTag(CACHE_TAGS.STOCK, "max");
-    return { success: "Proveedor creado", supplier };
+    return { success: "Proveedor creado", supplier: mapSupplier(supplier) };
   } catch (error) {
-    console.error(error);
-    return { error: "Error al crear proveedor" };
+    return { error: apiErrorMessage(error, "Error al crear proveedor") };
   }
 };
 
-export const getSuppliers = async () => {
-  const session = await auth();
-  if (!session?.user?.businessId) return [];
-
+export const getSuppliers = async (): Promise<Supplier[]> => {
   try {
-    const suppliers = await db.supplier.findMany({
-      where: { businessId: session.user.businessId },
-      orderBy: { name: "asc" },
-    });
-    return suppliers;
+    const suppliers = await apiFetch<ApiSupplier[]>("/suppliers");
+    return suppliers.map(mapSupplier);
   } catch (error) {
-    console.error(error);
+    console.error("Error fetching suppliers", apiErrorMessage(error, "unknown"));
     return [];
   }
 };
@@ -63,25 +88,25 @@ export const getSuppliers = async () => {
 export const getSupplierExcelColumnMapping = async (
   supplierId: string,
 ): Promise<{ mapping?: SupplierExcelColumnMapping | null; error?: string }> => {
+  if (!supplierId?.trim()) {
+    return { error: "Proveedor no encontrado o no autorizado" };
+  }
   try {
-    const businessId = (await auth())?.user?.businessId;
-    if (!businessId) return { error: "No autorizado" };
-    if (!supplierId?.trim()) return { error: "Proveedor no encontrado o no autorizado" };
-
-    const supplier = await db.supplier.findFirst({
-      where: { id: supplierId.trim(), businessId },
-      select: { excelColumnMapping: true },
-    });
-    if (!supplier) return { error: "Proveedor no encontrado o no autorizado" };
-    if (supplier.excelColumnMapping === null) return { mapping: null };
-
-    const parsed = supplierExcelColumnMappingSchema.safeParse(supplier.excelColumnMapping);
+    const mapping = await apiFetch<Record<string, string>>(
+      `/suppliers/${encodeURIComponent(supplierId.trim())}/excel-mapping`,
+    );
+    if (Object.keys(mapping).length === 0) return { mapping: null };
+    const parsed = supplierExcelColumnMappingSchema.safeParse(mapping);
     return parsed.success
       ? { mapping: parsed.data }
       : { error: "La configuración de columnas del proveedor no es válida" };
   } catch (error) {
-    console.error("Error al obtener el mapeo Excel del proveedor:", error);
-    return { error: "Error al obtener la configuración de columnas del proveedor" };
+    return {
+      error: apiErrorMessage(
+        error,
+        "Error al obtener la configuración de columnas del proveedor",
+      ),
+    };
   }
 };
 
@@ -89,26 +114,25 @@ export const saveSupplierExcelColumnMapping = async (
   supplierId: string,
   mapping: SupplierExcelColumnMapping,
 ): Promise<{ success?: boolean; error?: string }> => {
+  if (!supplierId?.trim()) {
+    return { error: "Proveedor no encontrado o no autorizado" };
+  }
+  const parsed = supplierExcelColumnMappingSchema.safeParse(mapping);
+  if (!parsed.success) {
+    return { error: "La configuración de columnas no es válida" };
+  }
   try {
-    const businessId = (await auth())?.user?.businessId;
-    if (!businessId) return { error: "No autorizado" };
-    if (!supplierId?.trim()) return { error: "Proveedor no encontrado o no autorizado" };
-
-    const parsed = supplierExcelColumnMappingSchema.safeParse(mapping);
-    if (!parsed.success) return { error: "La configuración de columnas no es válida" };
-    const supplier = await db.supplier.findFirst({
-      where: { id: supplierId.trim(), businessId },
-      select: { id: true },
-    });
-    if (!supplier) return { error: "Proveedor no encontrado o no autorizado" };
-
-    await db.supplier.update({
-      where: { id: supplier.id },
-      data: { excelColumnMapping: parsed.data },
+    await apiFetch(`/suppliers/${encodeURIComponent(supplierId.trim())}/excel-mapping`, {
+      method: "PUT",
+      json: { mapping: parsed.data },
     });
     return { success: true };
   } catch (error) {
-    console.error("Error al guardar el mapeo Excel del proveedor:", error);
-    return { error: "Error al guardar la configuración de columnas del proveedor" };
+    return {
+      error: apiErrorMessage(
+        error,
+        "Error al guardar la configuración de columnas del proveedor",
+      ),
+    };
   }
 };

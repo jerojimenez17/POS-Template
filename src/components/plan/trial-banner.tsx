@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getDailyUsage } from "@/lib/daily-limits";
-import { getTrialInfo, type TrialInfo } from "@/actions/plan";
+import { getDailyUsageAction, getTrialInfo, type TrialInfo } from "@/actions/plan";
 import { useSession } from "next-auth/react";
 import { Clock, AlertTriangle } from "lucide-react";
 
@@ -28,7 +27,7 @@ export const TrialBanner = () => {
         setTrialInfo(info);
 
         if (info?.isTrial) {
-          const usage = await getDailyUsage(businessId);
+          const usage = await getDailyUsageAction();
           setDailyCounts(usage);
         }
       } catch (e) {

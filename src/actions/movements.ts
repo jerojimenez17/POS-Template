@@ -1,10 +1,9 @@
 "use server";
 
-import { db } from "@/lib/db";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "../../auth";
-
+import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { pusherServer } from "@/lib/pusher-server";
 import { assertWritePermission } from "@/lib/auth-gates";
 
@@ -12,6 +11,45 @@ interface MovementFilters {
   fromDate?: string;
   toDate?: string;
   paymentMethod: "CASH" | "ALL";
+}
+
+type ApiCashMovement = {
+  id: string;
+  total: string;
+  seller: string | null;
+  paid_method: string | null;
+  date: string;
+  order_id: string | null;
+  cashbox_session_id: string | null;
+};
+
+type CashMovementRecord = {
+  id: string;
+  total: number;
+  seller: string | null;
+  paidMethod: string | null;
+  date: Date;
+  businessId: string;
+  orderId: string | null;
+  cashboxSessionId: string | null;
+  idempotencyKey: null;
+};
+
+function mapMovement(
+  movement: ApiCashMovement,
+  businessId: string,
+): CashMovementRecord {
+  return {
+    id: movement.id,
+    total: Number(movement.total),
+    seller: movement.seller,
+    paidMethod: movement.paid_method,
+    date: new Date(movement.date),
+    businessId,
+    orderId: movement.order_id,
+    cashboxSessionId: movement.cashbox_session_id,
+    idempotencyKey: null,
+  };
 }
 
 interface MovementDate {
@@ -163,42 +201,43 @@ export const createMovement = async (data: {
   if (!permission.success) return { error: permission.error, code: permission.code };
 
   try {
-    const movement = await db.cashMovement.create({
-      data: {
+    const movement = await apiFetch<ApiCashMovement>("/cash-movements", {
+      method: "POST",
+      json: {
         total: data.total,
         seller: data.seller,
-        paidMethod: data.paidMethod,
-        date: data.date || new Date(),
-        business: { connect: { id: session.user.businessId } },
+        paid_method: data.paidMethod,
+        date: data.date?.toISOString(),
       },
     });
-    
+    const mapped = mapMovement(movement, session.user.businessId);
+
     await pusherServer.trigger(
       `movements-${session.user.businessId}`,
       "new-movement",
-      movement
+      mapped,
     );
 
-    revalidateTag(CACHE_TAGS.MOVEMENTS, "max"); 
-    return { success: "Movimiento registrado", movement };
+    revalidateTag(CACHE_TAGS.MOVEMENTS, "max");
+    return { success: "Movimiento registrado", movement: mapped };
   } catch (error) {
     console.error(error);
-    return { error: "Error al guardar movimiento" };
+    return { error: apiErrorMessage(error, "Error al guardar movimiento") };
   }
 };
 
 export const getMovements = async () => {
     const session = await auth();
-    if (!session?.user?.businessId) return [];
+    const businessId = session?.user?.businessId;
+    if (!businessId) return [];
 
     try {
-        const movements = await db.cashMovement.findMany({
-            where: {
-                businessId: session.user.businessId,
-            },
-            orderBy: { date: 'desc' }
-        });
-        return movements;
+        const movements = await apiFetch<ApiCashMovement[]>(
+            "/cash-movements?limit=1000",
+        );
+        return movements.map((movement) =>
+            mapMovement(movement, businessId),
+        );
     } catch (error) {
         console.error(error);
         return [];
@@ -223,27 +262,40 @@ export const getFilteredMovements = async (input: MovementFilters) => {
   }
 
   try {
-    const business = await db.business.findUnique({
-      where: { id: businessId },
-      select: { timezone: true },
-    });
-    const timeZone = getBusinessTimezone(business?.timezone);
+    let timeZone = DEFAULT_BUSINESS_TIMEZONE;
+    try {
+      const business = await apiFetch<{ timezone?: string | null }>(
+        "/businesses/me",
+      );
+      timeZone = getBusinessTimezone(business.timezone);
+    } catch {
+      // Keep the business default when the profile read is unavailable.
+    }
     const fromDate = input.fromDate ? parseCalendarDate(input.fromDate) : null;
     const toDate = input.toDate ? parseCalendarDate(input.toDate) : null;
 
-    const date: { gte?: Date; lt?: Date } = {};
-    if (fromDate) date.gte = zonedDateTimeToInstant(fromDate, timeZone);
-    if (toDate) date.lt = zonedDateTimeToInstant(nextCalendarDate(toDate), timeZone);
+    const params = new URLSearchParams({ limit: "1000" });
+    if (fromDate) {
+      params.set(
+        "from_date",
+        zonedDateTimeToInstant(fromDate, timeZone).toISOString(),
+      );
+    }
+    if (toDate) {
+      params.set(
+        "to_date",
+        zonedDateTimeToInstant(nextCalendarDate(toDate), timeZone).toISOString(),
+      );
+    }
+    if (input.paymentMethod === "CASH") {
+      params.set("paid_method", "Efectivo");
+    }
 
-    const movements = await db.cashMovement.findMany({
-      where: {
-        businessId,
-        ...(Object.keys(date).length > 0 ? { date } : {}),
-        ...(input.paymentMethod === "CASH" ? { paidMethod: "Efectivo" } : {}),
-      },
-      select: { id: true, total: true, seller: true, paidMethod: true, date: true },
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-    });
+    const movements = (
+      await apiFetch<ApiCashMovement[]>(
+        `/cash-movements?${params.toString()}`,
+      )
+    ).map((movement) => mapMovement(movement, businessId));
 
     let roundedTotal = BigInt(0);
     for (const movement of movements) {

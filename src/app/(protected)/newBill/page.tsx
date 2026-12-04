@@ -9,6 +9,7 @@ import { getBusinessPrintSettingsAction } from "@/actions/business-print-setting
 import { getDefaultBillType } from "@/utils/billing";
 import BillTypes from "@/models/billType";
 import type { BillType } from "@/models/billType";
+import { apiFetch } from "@/lib/api/client";
 
 const NewBillPage = async () => {
   const [session, activeSessionResult, printSettings] = await Promise.all([
@@ -24,13 +25,12 @@ const NewBillPage = async () => {
   let initialBillType: BillType = BillTypes.C;
   if (session?.user?.businessId) {
     try {
-      const { db } = await import("@/lib/db");
-      const business = await db.business.findUnique({
-        where: { id: session.user.businessId },
-        select: { ptoVenta: true, condicionIva: true }
-      });
-      ptoVentas = business?.ptoVenta || [];
-      initialBillType = getDefaultBillType(business?.condicionIva);
+      const business = await apiFetch<{
+        pto_venta: number[];
+        condicion_iva: string;
+      }>("/businesses/me");
+      ptoVentas = business.pto_venta || [];
+      initialBillType = getDefaultBillType(business.condicion_iva);
     } catch (error) {
       console.error("Unable to load business billing defaults:", error);
     }

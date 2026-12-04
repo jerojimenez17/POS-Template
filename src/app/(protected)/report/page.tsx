@@ -1,6 +1,5 @@
-import PeriodicReport from "@/components/PeriodicReport";
+import ReportDashboard from "@/components/report/ReportDashboard";
 import ReportHeader from "@/components/report/ReportHeader";
-import { auth } from "../../../../auth";
 import { Suspense } from "react";
 
 export const ReportLoadingFallback = () => (
@@ -24,19 +23,12 @@ export const ReportLoadingFallback = () => (
 );
 
 const ReportPage = async () => {
-  const session = await auth();
   return (
     <main className="flex h-full flex-col bg-muted/20">
       <ReportHeader />
-      <div className="h-full space-y-6 overflow-y-auto p-3 pb-20 md:space-y-8 md:p-6 md:pb-24">
+      <div className="h-full overflow-y-auto p-3 pb-20 md:p-6 md:pb-24">
         <Suspense fallback={<ReportLoadingFallback />}>
-          <PeriodicReport session={session} period="daily" />
-        </Suspense>
-        <Suspense fallback={<ReportLoadingFallback />}>
-          <PeriodicReport session={session} period="monthly" />
-        </Suspense>
-        <Suspense fallback={<ReportLoadingFallback />}>
-          <PeriodicReport session={session} period="yearly" />
+          <ReportDashboard />
         </Suspense>
       </div>
     </main>

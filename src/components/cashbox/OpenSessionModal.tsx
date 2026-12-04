@@ -19,10 +19,14 @@ import { useCashbox } from "@/context/CashboxContext";
 
 export const OpenSessionModal = ({ 
   isOpen, 
-  onClose 
+  onClose,
+  onSuccess,
+  cashboxId,
 }: { 
   isOpen: boolean; 
-  onClose: () => void 
+  onClose: () => void;
+  onSuccess?: () => void;
+  cashboxId?: string;
 }) => {
   const [initialBalance, setInitialBalance] = useState("");
   const [loading, setLoading] = useState(false);
@@ -41,7 +45,7 @@ export const OpenSessionModal = ({
       return;
     }
 
-    const result = await openSession(amount);
+    const result = await openSession(amount, cashboxId);
     
     if ('error' in result && result.error) {
       const parsed = parsePlanError(result.error);
@@ -53,6 +57,7 @@ export const OpenSessionModal = ({
     } else {
       setHasActiveSession(true);
       setInitialBalance("");
+      onSuccess?.();
       onClose();
       router.refresh();
     }

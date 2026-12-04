@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
 import { getProductByCode, getProductsByCode, getProductsFiltered, getSuppliersForFilter } from "@/actions/stock";
-import { ProductPrismaAdapter } from "@/models/ProductPrismaAdapter";
+import { ProductAdapter } from "@/models/ProductAdapter";
 import Product from "@/models/Product";
 import { IDetectedBarcode, Scanner } from "@yudiel/react-qr-scanner";
 import { cn } from "@/lib/utils";
@@ -95,7 +95,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
 
   const performSearch = async (value: string, supId: string) => {
     const results = await getProductsFiltered({ search: value, supplierId: supId || undefined });
-    setSuggestions(results.map(ProductPrismaAdapter.toDomain));
+    setSuggestions(results.map(ProductAdapter.toDomain));
   };
 
   // Refresh suggestions when supplier changes and there's an active search
@@ -178,7 +178,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
       if (!product) {
         setErrorMessage("Producto no encontrado");
       } else {
-        const adaptedProduct = ProductPrismaAdapter.toDomain(product);
+        const adaptedProduct = ProductAdapter.toDomain(product);
         addProductDirect(adaptedProduct);
       }
     } else {
@@ -186,10 +186,10 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
       if (products.length === 0) {
         setErrorMessage("Producto no encontrado");
       } else if (products.length === 1) {
-        const adaptedProduct = ProductPrismaAdapter.toDomain(products[0]);
+        const adaptedProduct = ProductAdapter.toDomain(products[0]);
         addProductDirect(adaptedProduct);
       } else {
-        setDuplicateProducts(products.map(ProductPrismaAdapter.toDomain));
+        setDuplicateProducts(products.map(ProductAdapter.toDomain));
       }
     }
     setSearchCode("");
@@ -208,7 +208,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
         setErrorMessage("Producto no encontrado");
         return;
       }
-      const adaptedProduct = ProductPrismaAdapter.toDomain(product);
+      const adaptedProduct = ProductAdapter.toDomain(product);
       addProductDirect(adaptedProduct);
     } else {
       const products = await getProductsByCode(code);
@@ -216,10 +216,10 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
         setErrorMessage("Producto no encontrado");
         return;
       } else if (products.length === 1) {
-        const adaptedProduct = ProductPrismaAdapter.toDomain(products[0]);
+        const adaptedProduct = ProductAdapter.toDomain(products[0]);
         addProductDirect(adaptedProduct);
       } else {
-        setDuplicateProducts(products.map(ProductPrismaAdapter.toDomain));
+        setDuplicateProducts(products.map(ProductAdapter.toDomain));
       }
     }
   };
@@ -288,7 +288,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
                 e.preventDefault();
                 if (suggestions.length === 0) {
                   getProductsFiltered({ search: "", supplierId: supplierId || undefined }).then(results => {
-                    setSuggestions(results.map(ProductPrismaAdapter.toDomain));
+                    setSuggestions(results.map(ProductAdapter.toDomain));
                     setSelectedIndex(0);
                   });
                 } else {

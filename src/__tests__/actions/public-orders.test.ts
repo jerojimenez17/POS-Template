@@ -12,20 +12,6 @@ vi.mock("@/lib/pusher-server", () => ({
   },
 }));
 
-// Mock db
-vi.mock("@/lib/db", () => ({
-  db: {
-    $transaction: vi.fn(),
-    client: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
-      create: vi.fn(),
-    },
-    order: {
-      create: vi.fn(),
-    },
-  },
-}));
 
 describe("createPublicOrder Action", () => {
   beforeEach(() => {

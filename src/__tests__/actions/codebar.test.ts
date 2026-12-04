@@ -1,32 +1,29 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getProductByCode, createProduct, updateProduct, getProductsBySearch, getProductsFiltered, getProductsPaginated } from "@/actions/stock";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createProduct,
+  getProductByCode,
+  getProductsBySearch,
+  getProductsFiltered,
+  getProductsPaginated,
+  updateProduct,
+} from "@/actions/stock";
+import { apiPage, apiProduct } from "@/__tests__/helpers/api-product";
 
-vi.mock("@/lib/db", () => {
-  const productMock = {
-    findFirst: vi.fn(),
-    findMany: vi.fn(),
-    findUnique: vi.fn(),
-    count: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-  };
-  const stockMovementMock = { create: vi.fn().mockResolvedValue({ id: "sm-1" }) };
-  const dbMock = {
-    product: productMock,
-    supplier: { findUnique: vi.fn() },
-    stockMovement: stockMovementMock,
-    // For createProduct/updateProduct we use the callback form of $transaction
-    // (passing `tx` == db itself). getProductsPaginated uses the array form.
-    $transaction: vi.fn().mockImplementation(async (x: unknown) => {
-      if (Array.isArray(x)) return Promise.all(x);
-      return typeof x === "function" ? x(dbMock) : x;
-    }),
-  };
-  return { db: dbMock };
-});
+vi.mock("@/lib/api/client", () => ({
+  apiFetch: vi.fn(),
+  apiErrorMessage: vi.fn((_error: unknown, fallback: string) => fallback),
+  ApiRequestError: class ApiRequestError extends Error {
+    status = 500;
+    code = "API_ERROR";
+  },
+}));
 
 vi.mock("../../../auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { id: "user-1", businessId: "business-123" } }),
+}));
+
+vi.mock("@/lib/auth-gates", () => ({
+  assertWritePermission: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock("next/cache", () => ({
@@ -35,191 +32,136 @@ vi.mock("next/cache", () => ({
 }));
 
 vi.mock("@/lib/pusher-server", () => ({
-  pusherServer: {
-    trigger: vi.fn().mockResolvedValue({}),
-  },
+  pusherServer: { trigger: vi.fn().mockResolvedValue({}) },
 }));
 
-vi.mock("@/lib/plan-resolver", () => ({
-  checkLimit: vi.fn().mockResolvedValue(undefined),
-}));
+const supplier = {
+  id: "supplier-1",
+  name: "Acme",
+  email: null,
+  phone: null,
+  discount: "0",
+  iva: "0",
+  gain: "0",
+};
 
 describe("Product Codebar Feature Server Actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  describe("getProductByCode", () => {
-    it("should query both code and codebar in db", async () => {
-      const { db } = await import("@/lib/db");
-      const mockProduct = { id: "p-1", code: "123", codebar: "9876543210" };
-      (db.product.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(mockProduct);
+  it("looks up code or codebar through the API", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      apiProduct({ code: "123", codebar: "9876543210" }),
+    );
 
-      const result = await getProductByCode("9876543210");
+    const result = await getProductByCode("9876543210");
 
-      expect(result).toEqual(mockProduct);
-      expect(db.product.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            businessId: "business-123",
-            OR: [
-              { code: "9876543210" },
-              { codebar: "9876543210" },
-            ],
-          }),
-        })
-      );
-    });
+    expect(result?.codebar).toBe("9876543210");
+    expect(apiFetch).toHaveBeenCalledWith("/products/lookup?code=9876543210");
   });
 
-  describe("Search Actions containing Codebar", () => {
-    it("should search codebar in getProductsBySearch", async () => {
-      const { db } = await import("@/lib/db");
-      (db.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  it("searches codebar in getProductsBySearch", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(apiPage([], 0));
 
-      await getProductsBySearch("9876");
+    await getProductsBySearch("9876", "supplier-1");
 
-      expect(db.product.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            businessId: "business-123",
-            OR: expect.arrayContaining([
-              { code: { contains: "9876", mode: "insensitive" } },
-              { codebar: { contains: "9876", mode: "insensitive" } },
-              { description: { contains: "9876", mode: "insensitive" } },
-            ]),
-          }),
-        })
-      );
-    });
-
-    it("should search codebar in getProductsFiltered", async () => {
-      const { db } = await import("@/lib/db");
-      (db.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-
-      await getProductsFiltered({ search: "9876" });
-
-      expect(db.product.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            businessId: "business-123",
-            OR: expect.arrayContaining([
-              { code: { contains: "9876", mode: "insensitive" } },
-              { codebar: { contains: "9876", mode: "insensitive" } },
-              { description: { contains: "9876", mode: "insensitive" } },
-            ]),
-          }),
-        })
-      );
-    });
-
-    it("should search codebar in getProductsPaginated", async () => {
-      const { db } = await import("@/lib/db");
-      (db.product.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-      (db.product.count as ReturnType<typeof vi.fn>).mockResolvedValue(0);
-
-      await getProductsPaginated({ search: "9876" });
-
-      expect(db.product.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            businessId: "business-123",
-            OR: expect.arrayContaining([
-              { code: { contains: "9876", mode: "insensitive" } },
-              { codebar: { contains: "9876", mode: "insensitive" } },
-              { description: { contains: "9876", mode: "insensitive" } },
-            ]),
-          }),
-        })
-      );
-    });
+    const url = (apiFetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    expect(url).toContain("search=9876");
+    expect(url).toContain("supplier_id=supplier-1");
+    expect(url).toContain("page_size=20");
   });
 
-  describe("Product Creation and Modification with Supplier Prefix", () => {
-    const baseProductInput = {
-      code: "71",
-      description: "Test Product",
-      price: 100,
+  it("searches codebar in getProductsFiltered", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(apiPage([], 0));
+
+    await getProductsFiltered({ search: "9876" });
+
+    const url = (apiFetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    expect(url).toContain("search=9876");
+  });
+
+  it("searches codebar in getProductsPaginated", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(apiPage([], 0));
+
+    await getProductsPaginated({ search: "9876" });
+
+    const url = (apiFetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    expect(url).toContain("search=9876");
+  });
+
+  it("creates a product with codebar and supplier prefix", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (url === "/suppliers") return [supplier];
+      return apiProduct({ code: "acm-123", codebar: "9876543210" });
+    });
+
+    const result = await createProduct({
+      code: "123",
+      codebar: "9876543210",
+      description: "Producto",
+      price: 10,
       gain: 20,
-      salePrice: 120,
-      client_bonus: 0,
-      brandId: "brand-1",
-      categoryId: "category-1",
-      subCategoryId: "sub-1",
-      amount: 10,
+      amount: 5,
       unit: "unidades",
-      codebar: "11223344",
-    };
+      supplierId: "supplier-1",
+      catalog: true,
+    } as never);
 
-    it("should create product with correct codebar", async () => {
-      const { db } = await import("@/lib/db");
-      (db.product.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "p-new" });
+    expect(result.success).toBe("Producto cargado");
+    const createCall = (apiFetch as ReturnType<typeof vi.fn>).mock.calls.find(
+      ([url, init]) => url === "/products" && init?.method === "POST",
+    );
+    expect(createCall?.[1].json).toMatchObject({
+      code: "acm-123",
+      codebar: "9876543210",
+      supplier_id: "supplier-1",
+    });
+  });
 
-      await createProduct(baseProductInput);
+  it("updates a product with codebar", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockResolvedValue(apiProduct());
 
-      expect(db.product.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            codebar: "11223344",
-          }),
-        })
-      );
+    await updateProduct("product-1", {
+      code: "123",
+      codebar: "9876543210",
     });
 
-    it("should update product with correct codebar", async () => {
-      const { db } = await import("@/lib/db");
-      (db.product.update as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "p-edit" });
+    expect(apiFetch).toHaveBeenCalledWith("/products/product-1", {
+      method: "PATCH",
+      json: expect.objectContaining({
+        code: "123",
+        codebar: "9876543210",
+      }),
+    });
+  });
 
-      await updateProduct("p-1", { ...baseProductInput, codebar: "44332211" });
-
-      expect(db.product.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "p-1" },
-          data: expect.objectContaining({
-            codebar: "44332211",
-          }),
-        })
-      );
+  it("does not double-prefix when the supplier prefix already exists", async () => {
+    const { apiFetch } = await import("@/lib/api/client");
+    (apiFetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      if (url === "/suppliers") return [supplier];
+      return apiProduct({ code: "acm-123" });
     });
 
-    it("should auto-prefix code when supplier is selected on creation", async () => {
-      const { db } = await import("@/lib/db");
-      (db.supplier.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
-        id: "sup-1",
-        name: "Taladros Industriales",
-      });
-      (db.product.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "p-new" });
+    await createProduct({
+      code: "acm-123",
+      description: "Producto",
+      price: 10,
+      gain: 20,
+      amount: 5,
+      supplierId: "supplier-1",
+      catalog: true,
+    } as never);
 
-      await createProduct({ ...baseProductInput, supplierId: "sup-1" });
-
-      expect(db.product.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            code: "tal-71", // supplier Taladros Industriales -> tal
-            supplier: { connect: { id: "sup-1" } },
-          }),
-        })
-      );
-    });
-
-    it("should not double-prefix if prefix already exists on creation", async () => {
-      const { db } = await import("@/lib/db");
-      (db.supplier.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
-        id: "sup-1",
-        name: "Taladros Industriales",
-      });
-      (db.product.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "p-new" });
-
-      await createProduct({ ...baseProductInput, code: "tal-71", supplierId: "sup-1" });
-
-      expect(db.product.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            code: "tal-71",
-            supplier: { connect: { id: "sup-1" } },
-          }),
-        })
-      );
-    });
+    const createCall = (apiFetch as ReturnType<typeof vi.fn>).mock.calls.find(
+      ([url, init]) => url === "/products" && init?.method === "POST",
+    );
+    expect(createCall?.[1].json).toMatchObject({ code: "acm-123" });
   });
 });

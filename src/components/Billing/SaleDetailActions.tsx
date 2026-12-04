@@ -8,7 +8,8 @@ import InvoiceModal from "./InvoiceModal";
 import CreditNoteButton, { type CreditNoteButtonProps } from "./CreditNoteButton";
 import type BillState from "@/models/BillState";
 import { Session } from "next-auth";
-import { formatInvoiceNumberFull } from "@/lib/utils/bill-type";
+import { formatInvoiceNumberFull, getBillTypeDisplay } from "@/lib/utils/bill-type";
+import { formatCaeVencimiento } from "@/lib/utils/cae-date";
 
 
 interface SaleDetailActionsProps {
@@ -42,6 +43,14 @@ export default function SaleDetailActions({ sale, session, createCreditNote }: S
             ? "La venta no es elegible para una Nota de Crédito."
             : null;
   const showCreditNote = isInvoiced || Boolean(creditNoteSale);
+  const invoiceNumberLabel = formatInvoiceNumberFull(
+    sale.CAE?.nroComprobante,
+    sale.ptoVenta ?? sale.CAE?.ptoVenta,
+  );
+  const invoiceTypeLabel = sale.CAE?.CAE
+    ? getBillTypeDisplay(sale.originalVoucher?.billType ?? sale.billType, sale.CAE.CAE)
+    : "";
+  const caeVencimientoLabel = formatCaeVencimiento(sale.CAE?.vencimiento);
 
   return (
     <>
@@ -71,11 +80,19 @@ export default function SaleDetailActions({ sale, session, createCreditNote }: S
             Facturado
           </div>
           <div className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
-            {sale.CAE?.nroComprobante && (
+            {invoiceTypeLabel && (
+              <div className="flex justify-between">
+                <span>Tipo de comprobante</span>
+                <span className="font-medium text-slate-900 dark:text-white">
+                  {invoiceTypeLabel}
+                </span>
+              </div>
+            )}
+            {invoiceNumberLabel && (
               <div className="flex justify-between">
                 <span>Comprobante N°</span>
                 <span className="font-mono font-medium text-slate-900 dark:text-white">
-                  {formatInvoiceNumberFull(sale.CAE.nroComprobante, sale.ptoVenta ?? sale.CAE.ptoVenta)}
+                  {invoiceNumberLabel}
                 </span>
               </div>
             )}
@@ -91,7 +108,7 @@ export default function SaleDetailActions({ sale, session, createCreditNote }: S
               <div className="flex justify-between">
                 <span>Vencimiento CAE</span>
                 <span className="font-mono font-medium text-slate-900 dark:text-white">
-                  {sale.CAE.vencimiento}
+                  {caeVencimientoLabel}
                 </span>
               </div>
             )}
@@ -117,10 +134,12 @@ export default function SaleDetailActions({ sale, session, createCreditNote }: S
 
       {showCreditNote && ncBlockedReason && (
         <div className="border-t border-border pt-4">
-          <Button type="button" variant="outline" disabled className="w-full gap-2" title={ncBlockedReason} aria-label={ncBlockedReason}>
-            <Ban className="h-4 w-4" />
-            Nota de Crédito
-          </Button>
+          <span className="block w-full" title={ncBlockedReason}>
+            <Button type="button" variant="outline" disabled className="w-full gap-2" aria-label={ncBlockedReason}>
+              <Ban className="h-4 w-4" />
+              Nota de Crédito
+            </Button>
+          </span>
         </div>
       )}
 

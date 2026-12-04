@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { Lock, MessageCircle } from "lucide-react";
 import { getBusinessArcaData } from "@/actions/arca";
 import { requireFeature } from "@/lib/auth-gates";

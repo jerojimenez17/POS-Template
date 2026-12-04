@@ -15,6 +15,7 @@ import { useState, useEffect } from "react";
 import type { Session } from "next-auth";
 import type { ReceiptBusinessInfo } from "@/lib/print/receipt-data";
 import { buildReceiptBusinessInfo, normalizeHistoricalDocumentType } from "@/lib/print/receipt-data";
+import { getSellerPrintName } from "@/lib/print/seller";
 
 interface OrderItem {
   id: string;
@@ -77,7 +78,7 @@ export default function PrintOrderButton({ order, session }: Props) {
       date: new Date(order.date),
       documentType,
       billType,
-      seller: order.seller || session?.user?.email || "",
+      seller: getSellerPrintName({ seller: order.seller, sessionName: session?.user?.name }),
       paidMethod: order.paidMethod || "Efectivo",
       client: order.client?.name || undefined,
       clientIvaCondition: order.clientIvaCondition || undefined,

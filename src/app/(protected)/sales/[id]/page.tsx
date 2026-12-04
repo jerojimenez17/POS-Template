@@ -10,7 +10,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import Spinner from "@/components/ui/Spinner";
 import { createCreditNoteAction } from "@/actions/sales/credit-note";
-import CreditNoteEligibilityNotice from "@/components/Billing/CreditNoteEligibilityNotice";
 import CreditNoteStatusCard from "@/components/Billing/CreditNoteStatusCard";
 import { buildCreditNotePrintContext } from "@/lib/print/receipt-data";
 
@@ -242,7 +241,6 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
 
       <Separator />
 
-      {sale.fiscalDiagnostic && <CreditNoteEligibilityNotice diagnostic={sale.fiscalDiagnostic} recovery={sale.creditNoteRecovery ? { missingFields: sale.creditNoteRecovery.missingFields, canCompleteFromUser: true } : undefined} />}
       {sale.creditNote && <CreditNoteStatusCard creditNote={sale.creditNote} printContext={creditNotePrintContext} businessName="Comercio" />}
 
       {/* History Section */}

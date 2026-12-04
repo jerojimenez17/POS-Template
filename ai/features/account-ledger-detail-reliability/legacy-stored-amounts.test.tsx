@@ -4,18 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  orderFindUnique: vi.fn(),
-  businessFindUnique: vi.fn(),
+  apiFetch: vi.fn(),
   addPaymentForm: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/db", () => ({
-  db: {
-    order: { findUnique: mocks.orderFindUnique },
-    business: { findUnique: mocks.businessFindUnique },
-  },
-}));
+vi.mock("@/lib/api/client", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => { throw new Error(`redirect:${path}`); },
 }));
@@ -109,10 +103,43 @@ const baseOrder = {
   notes: null,
 };
 
+function toApiOrder(order: Record<string, unknown>) {
+  const payments = (order.cashMovements as Array<Record<string, unknown>> | undefined) ?? [];
+  return {
+    id: order.id,
+    date: (order.date as Date).toISOString(),
+    total: String(order.total),
+    discount_percentage: String(order.discountPercentage ?? 0),
+    discount_amount: String(order.discountAmount ?? 0),
+    seller: order.seller ?? null,
+    payment_method: order.paymentMethod ?? null,
+    status: order.status,
+    paid_status: order.paidStatus,
+    client_id: order.clientId ?? null,
+    notes: order.notes ?? null,
+    client: null,
+    items: [],
+    payments: payments.map((payment) => ({
+      movement_id: payment.id,
+      payment_voucher_id: null,
+      voucher_status: null,
+      amount: String(payment.total),
+      payment_method: payment.paidMethod ?? null,
+      bill_type: null,
+      failed_bill_type: null,
+      date: (payment.date as Date).toISOString(),
+    })),
+  };
+}
+
 async function renderDetail(orderOverrides: Record<string, unknown> = {}) {
   mocks.auth.mockResolvedValue({ user: { businessId: "tenant-legacy" } });
-  mocks.orderFindUnique.mockResolvedValue({ ...baseOrder, ...orderOverrides });
-  mocks.businessFindUnique.mockResolvedValue({ ptoVenta: [3] });
+  mocks.apiFetch.mockImplementation((path: string) => {
+    if (path.startsWith("/unpaid-orders/")) {
+      return Promise.resolve(toApiOrder({ ...baseOrder, ...orderOverrides }));
+    }
+    return Promise.resolve({ pto_venta: [3] });
+  });
 
   const page = await AccountLedgerDetailPage({
     params: Promise.resolve({ id: "order-legacy-123456" }),
@@ -142,7 +169,7 @@ describe("account-ledger detail with legacy stored amounts", () => {
   it("normalizes a legacy order total to the nearest whole peso for the detail and form", async () => {
     await renderDetail({ total: 10.49 });
 
-    const totalText = screen.getByText("Total Orden").parentElement?.textContent;
+    const totalText = screen.getByText("Total").parentElement?.textContent;
     const remainingText = screen.getByText("Saldo Pendiente").parentElement?.textContent;
     expect(totalText?.endsWith("$10")).toBe(true);
     expect(remainingText?.endsWith("$10")).toBe(true);
@@ -153,10 +180,20 @@ describe("account-ledger detail with legacy stored amounts", () => {
   it("rounds a legacy order total of 10.005 to 10 whole pesos", async () => {
     await renderDetail({ total: 10.005 });
 
-    expect(screen.getByText("Total Orden").parentElement?.textContent?.endsWith("$10")).toBe(true);
+    expect(screen.getByText("Total").parentElement?.textContent?.endsWith("$10")).toBe(true);
     expect(screen.getByText("Saldo Pendiente").parentElement?.textContent?.endsWith("$10")).toBe(true);
     expect(mocks.addPaymentForm).toHaveBeenCalledWith(expect.objectContaining({ remainingBalance: 10 }));
     expect(screen.getByRole("form", { name: "Add payment form" })).toBeInTheDocument();
+  });
+
+  it("shows a negative exchange order as a client credit instead of an invalid balance", async () => {
+    await renderDetail({ total: -2400 });
+
+    const totalText = screen.getByText("Total").parentElement?.textContent;
+    const creditText = screen.getByText("Saldo a favor").parentElement?.textContent;
+    expect(totalText?.endsWith("-$2.400")).toBe(true);
+    expect(creditText?.endsWith("-$2.400")).toBe(true);
+    expect(screen.queryByText(/importes inv?lidos|importes inv?lidos/i)).not.toBeInTheDocument();
   });
 
   it("rounds a legacy 10.005 cash movement before deriving the remaining balance", async () => {

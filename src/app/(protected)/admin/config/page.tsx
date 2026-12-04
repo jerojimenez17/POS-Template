@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { UserRole } from "@prisma/client";
+import { UserRole } from "@/lib/roles";
 import { getBusinessConfig } from "@/actions/business-config";
 import { ConfigTabs } from "./ConfigTabs";
 import Link from "next/link";
