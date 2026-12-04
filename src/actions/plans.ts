@@ -7,25 +7,9 @@ import { UserRole } from "@/lib/roles";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 
-const featureSchema = z.object({
-  hasAfipBilling: z.boolean(),
-  hasPublicCatalog: z.boolean(),
-  hasClientLedger: z.boolean(),
-  hasMultiCashbox: z.boolean(),
-  hasSupplierFilter: z.boolean(),
-  hasBudget: z.boolean(),
-  hasNegativeStock: z.boolean(),
-});
+const featureSchema = z.record(z.string(), z.boolean());
 
-const limitSchema = z.object({
-  maxUsers: z.number().int().min(1),
-  maxProducts: z.number().int().min(1),
-  maxCashboxes: z.number().int().min(1),
-  maxClients: z.number().int().min(1),
-  dailySalesLimit: z.number().int().min(0),
-  dailyProductsLimit: z.number().int().min(0),
-  dailyClientsLimit: z.number().int().min(0),
-});
+const limitSchema = z.record(z.string(), z.number().int().min(0));
 
 export const planInputSchema = z.object({
   name: z.string().trim().min(1, "El nombre es obligatorio").max(50),
@@ -39,6 +23,20 @@ export const planInputSchema = z.object({
 
 export type PlanInput = z.infer<typeof planInputSchema>;
 
+export interface FeatureDefinition {
+  key: string;
+  label: string;
+  description: string;
+  kind: "boolean" | "limit";
+  group: string;
+  default: unknown;
+}
+
+export interface FeatureCatalog {
+  features: FeatureDefinition[];
+  limits: FeatureDefinition[];
+}
+
 export interface PlanRecord {
   id: string;
   name: string;
@@ -47,6 +45,9 @@ export interface PlanRecord {
   limits: Record<string, unknown>;
   is_active: boolean;
   is_default: boolean;
+  is_custom: boolean;
+  businesses_count: number;
+  users_count: number;
   display_order: number;
   created_at: string;
   updated_at: string;
@@ -131,5 +132,21 @@ export const deactivatePlanAction = async (planId: string) => {
   } catch (error) {
     console.error("Deactivate plan failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
     return { error: apiErrorMessage(error, "No se pudo desactivar el plan") };
+  }
+};
+
+
+export const getFeatureCatalogAction = async () => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) {
+    return { success: false as const, error: "No autorizado" };
+  }
+
+  try {
+    const catalog = await apiFetch<FeatureCatalog>("/admin/features");
+    return { success: true as const, data: catalog };
+  } catch (error) {
+    console.error("Feature catalog query failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return { success: false as const, error: apiErrorMessage(error, "No se pudo cargar el cat?logo de funcionalidades") };
   }
 };

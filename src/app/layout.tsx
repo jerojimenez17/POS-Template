@@ -24,7 +24,7 @@ const poppins = Poppins({
 });
 export const metadata: Metadata = {
   title: "Stock.ia",
-  description: "A SaaS for Point of Sales",
+  description: "Point of Sale management",
   other: {
     "theme-color": "#0f172a",
   },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -9,7 +9,9 @@ import {
   Loader2,
   Power,
   Plus,
+  Search,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,108 +38,106 @@ import {
 import {
   createPlanAction,
   deactivatePlanAction,
+  getFeatureCatalogAction,
   getPlansAction,
   updatePlanAction,
+  type FeatureCatalog,
   type PlanInput,
   type PlanRecord,
 } from "@/actions/plans";
 
-type FeatureKey = keyof PlanInput["features"];
-type LimitKey = keyof PlanInput["limits"];
-
-const FEATURE_LABELS: Array<{ key: FeatureKey; label: string }> = [
-  { key: "hasAfipBilling", label: "Facturación ARCA" },
-  { key: "hasPublicCatalog", label: "Catálogo público" },
-  { key: "hasClientLedger", label: "Cuenta corriente" },
-  { key: "hasMultiCashbox", label: "Múltiples cajas" },
-  { key: "hasSupplierFilter", label: "Filtro por proveedor" },
-  { key: "hasBudget", label: "Presupuestos" },
-  { key: "hasNegativeStock", label: "Stock negativo" },
-];
-
-const LIMIT_LABELS: Array<{ key: LimitKey; label: string }> = [
-  { key: "maxUsers", label: "Usuarios" },
-  { key: "maxProducts", label: "Productos" },
-  { key: "maxCashboxes", label: "Cajas" },
-  { key: "maxClients", label: "Clientes" },
-  { key: "dailySalesLimit", label: "Ventas diarias" },
-  { key: "dailyProductsLimit", label: "Productos diarios" },
-  { key: "dailyClientsLimit", label: "Clientes diarios" },
-];
-
-const emptyPlan = (): PlanInput => ({
+const emptyPlan = (catalog: FeatureCatalog): PlanInput => ({
   name: "",
   description: "",
-  features: {
-    hasAfipBilling: false,
-    hasPublicCatalog: false,
-    hasClientLedger: false,
-    hasMultiCashbox: false,
-    hasSupplierFilter: false,
-    hasBudget: false,
-    hasNegativeStock: false,
-  },
-  limits: {
-    maxUsers: 1,
-    maxProducts: 100,
-    maxCashboxes: 1,
-    maxClients: 50,
-    dailySalesLimit: 999999,
-    dailyProductsLimit: 999999,
-    dailyClientsLimit: 999999,
-  },
+  features: Object.fromEntries(catalog.features.map((feature) => [feature.key, Boolean(feature.default)])),
+  limits: Object.fromEntries(catalog.limits.map((limit) => [limit.key, Number(limit.default) || 0])),
   is_active: true,
   is_default: false,
   display_order: 0,
 });
 
-function planFromRecord(plan: PlanRecord): PlanInput {
+function planFromRecord(plan: PlanRecord, catalog: FeatureCatalog): PlanInput {
   const features = (plan.features ?? {}) as Record<string, unknown>;
   const limits = (plan.limits ?? {}) as Record<string, unknown>;
-  const bool = (key: FeatureKey) => (typeof features[key] === "boolean" ? features[key] as boolean : false);
-  const number = (key: LimitKey) => (typeof limits[key] === "number" ? limits[key] as number : 0);
 
   return {
     name: plan.name,
     description: plan.description ?? "",
-    features: Object.fromEntries(FEATURE_LABELS.map(({ key }) => [key, bool(key)])) as PlanInput["features"],
-    limits: Object.fromEntries(LIMIT_LABELS.map(({ key }) => [key, number(key)])) as PlanInput["limits"],
+    features: Object.fromEntries(
+      catalog.features.map((feature) => [
+        feature.key,
+        typeof features[feature.key] === "boolean" ? features[feature.key] : Boolean(feature.default),
+      ]),
+    ) as Record<string, boolean>,
+    limits: Object.fromEntries(
+      catalog.limits.map((limit) => [
+        limit.key,
+        typeof limits[limit.key] === "number" ? limits[limit.key] : Number(limit.default) || 0,
+      ]),
+    ) as Record<string, number>,
     is_active: plan.is_active,
     is_default: plan.is_default,
     display_order: plan.display_order,
   };
 }
 
-const featureCount = (plan: PlanRecord) =>
-  FEATURE_LABELS.filter(({ key }) => Boolean(plan.features?.[key])).length;
+const featureCount = (plan: PlanRecord, catalog: FeatureCatalog) =>
+  catalog.features.filter((feature) => Boolean(plan.features?.[feature.key])).length;
 
-export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
+export function PlanManager({
+  initialPlans,
+  catalog,
+}: {
+  initialPlans: PlanRecord[];
+  catalog: FeatureCatalog;
+}) {
   const router = useRouter();
   const [plans, setPlans] = useState(initialPlans);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [selected, setSelected] = useState<PlanRecord | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PlanRecord | null>(null);
-  const [form, setForm] = useState<PlanInput>(emptyPlan);
+  const [form, setForm] = useState<PlanInput>(() => emptyPlan(catalog));
   const [isPending, startTransition] = useTransition();
+
+  const visiblePlans = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return plans.filter((plan) => {
+      const matchesTerm =
+        !term || `${plan.name} ${plan.description ?? ""}`.toLowerCase().includes(term);
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        (statusFilter === "ACTIVE" ? plan.is_active : !plan.is_active);
+      return matchesTerm && matchesStatus;
+    });
+  }, [plans, search, statusFilter]);
 
   const reload = async () => {
     const result = await getPlansAction();
     if (result.success) setPlans(result.data);
   };
 
+  const reloadCatalog = async () => {
+    const result = await getFeatureCatalogAction();
+    return result.success ? result.data : catalog;
+  };
+
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyPlan());
+    setForm(emptyPlan(catalog));
     setDialogOpen(true);
   };
 
   const openEdit = (plan: PlanRecord) => {
     setEditing(plan);
-    setForm(planFromRecord(plan));
+    setForm(planFromRecord(plan, catalog));
     setDialogOpen(true);
   };
 
   const save = () => {
     startTransition(async () => {
+      const latestCatalog = await reloadCatalog();
       const result = editing
         ? await updatePlanAction(editing.id, form)
         : await createPlanAction(form);
@@ -149,8 +149,14 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
 
       toast.success(editing ? "Plan actualizado" : "Plan creado");
       setDialogOpen(false);
+      setSelected(null);
       await reload();
       router.refresh();
+      if (latestCatalog) {
+        // The catalog is intentionally refreshed from the API so new
+        // feature keys can appear without redeploying the frontend.
+        setForm(emptyPlan(latestCatalog));
+      }
     });
   };
 
@@ -164,19 +170,20 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
         return;
       }
       toast.success("Plan desactivado");
+      setSelected(null);
       await reload();
       router.refresh();
     });
   };
 
-  const setFeature = (key: FeatureKey, value: boolean) => {
+  const setFeature = (key: string, value: boolean) => {
     setForm((current) => ({
       ...current,
       features: { ...current.features, [key]: value },
     }));
   };
 
-  const setLimit = (key: LimitKey, value: number) => {
+  const setLimit = (key: string, value: number) => {
     setForm((current) => ({
       ...current,
       limits: { ...current.limits, [key]: Math.max(0, value) },
@@ -187,10 +194,10 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">SaaS</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administraci?n</p>
           <h1 className="mt-1 text-3xl font-black tracking-tight">Planes</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Alta, modificación y desactivación de planes. Nunca se elimina un plan físicamente.
+            Alta, modificación y desactivación. Los planes nunca se eliminan físicamente.
           </p>
         </div>
         <Button onClick={openCreate} disabled={isPending}>
@@ -198,48 +205,67 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
         </Button>
       </div>
 
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar plan por nombre o descripción..."
+            className="pl-9"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+        >
+          <option value="ALL">Todos los estados</option>
+          <option value="ACTIVE">Activos</option>
+          <option value="INACTIVE">Inactivos</option>
+        </select>
+      </div>
+
       <Card>
-        <CardHeader>
-          <CardTitle>Planes configurados</CardTitle>
-          <CardDescription>
-            Los planes activos pueden asignarse a cuentas. Los inactivos quedan como historial.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent className="overflow-x-auto p-0">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Plan</TableHead>
                 <TableHead>Funciones</TableHead>
-                <TableHead>Límites</TableHead>
+                <TableHead>Negocios</TableHead>
+                <TableHead>Usuarios</TableHead>
                 <TableHead>Estado</TableHead>
-                <TableHead>Orden</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {plans.length === 0 ? (
+              {visiblePlans.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                    No hay planes configurados.
+                    No hay planes que coincidan con la búsqueda.
                   </TableCell>
                 </TableRow>
-              ) : plans.map((plan) => (
-                <TableRow key={plan.id}>
+              ) : visiblePlans.map((plan) => (
+                <TableRow
+                  key={plan.id}
+                  className="cursor-pointer hover:bg-muted/50"
+                  onClick={() => setSelected(plan)}
+                >
                   <TableCell>
-                    <div className="font-semibold">{plan.name}</div>
+                    <div className="flex items-center gap-2 font-semibold">
+                      {plan.name}
+                      {plan.is_custom && <Badge variant="outline">Custom</Badge>}
+                    </div>
                     <div className="max-w-[260px] truncate text-xs text-muted-foreground">
                       {plan.description || "Sin descripción"}
                     </div>
                   </TableCell>
                   <TableCell>
-                    <span className="text-sm">{featureCount(plan)} de {FEATURE_LABELS.length} activas</span>
+                    <span className="text-sm">{featureCount(plan, catalog)} de {catalog.features.length} activas</span>
                   </TableCell>
-                  <TableCell>
-                    <span className="text-xs text-muted-foreground">
-                      {LIMIT_LABELS.slice(0, 4).map(({ key, label }) => `${label}: ${plan.limits?.[key] ?? "-"}`).join(" · ")}
-                    </span>
-                  </TableCell>
+                  <TableCell className="tabular-nums">{plan.businesses_count}</TableCell>
+                  <TableCell className="tabular-nums">{plan.users_count}</TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       <Badge variant={plan.is_active ? "default" : "secondary"} className={plan.is_active ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300" : ""}>
@@ -252,16 +278,27 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="tabular-nums">{plan.display_order}</TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => openEdit(plan)} disabled={isPending} title="Editar plan">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openEdit(plan);
+                        }}
+                        disabled={isPending}
+                        title="Editar plan"
+                      >
                         <Edit2 className="h-4 w-4" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => deactivate(plan)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          deactivate(plan);
+                        }}
                         disabled={isPending || !plan.is_active || plan.is_default}
                         title={plan.is_default ? "El plan default no se puede desactivar" : "Desactivar plan"}
                       >
@@ -275,6 +312,57 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
           </Table>
         </CardContent>
       </Card>
+
+      {selected && (
+        <Card className="border-primary/30 bg-gradient-to-br from-card to-primary/[0.03]">
+          <CardHeader>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  {selected.name}
+                  {selected.is_custom && <Badge variant="outline">Custom</Badge>}
+                </CardTitle>
+                <CardDescription>{selected.description || "Sin descripción"}</CardDescription>
+              </div>
+              <div className="flex gap-2">
+                <Badge variant={selected.is_active ? "default" : "secondary"}>
+                  {selected.is_active ? "Activo" : "Inactivo"}
+                </Badge>
+                {selected.is_default && <Badge variant="outline">Default</Badge>}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid gap-6 md:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-bold">Funcionalidades</h3>
+              <div className="space-y-2 text-sm">
+                {catalog.features.map((feature) => (
+                  <div key={feature.key} className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{feature.label}</span>
+                    <Badge variant={selected.features?.[feature.key] ? "default" : "secondary"}>
+                      {selected.features?.[feature.key] ? "Incluida" : "No incluida"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-bold">Límites y uso</h3>
+              <div className="space-y-2 text-sm">
+                {catalog.limits.map((limit) => (
+                  <div key={limit.key} className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{limit.label}</span>
+                    <span className="font-semibold tabular-nums">{String(selected.limits?.[limit.key] ?? "-")}</span>
+                  </div>
+                ))}
+                <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <Users className="h-4 w-4" /> {selected.users_count} usuarios en {selected.businesses_count} negocios
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -343,12 +431,12 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
             <div>
               <h3 className="mb-3 text-sm font-bold">Funcionalidades</h3>
               <div className="grid gap-3 sm:grid-cols-2">
-                {FEATURE_LABELS.map(({ key, label }) => (
-                  <label key={key} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
-                    <span>{label}</span>
+                {catalog.features.map((feature) => (
+                  <label key={feature.key} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm" title={feature.description}>
+                    <span>{feature.label}</span>
                     <Switch
-                      checked={form.features[key]}
-                      onCheckedChange={(value) => setFeature(key, value)}
+                      checked={Boolean(form.features[feature.key])}
+                      onCheckedChange={(value) => setFeature(feature.key, value)}
                       disabled={isPending}
                     />
                   </label>
@@ -359,15 +447,15 @@ export function PlanManager({ initialPlans }: { initialPlans: PlanRecord[] }) {
             <div>
               <h3 className="mb-3 text-sm font-bold">Límites</h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {LIMIT_LABELS.map(({ key, label }) => (
-                  <div key={key} className="space-y-1">
-                    <Label htmlFor={`limit-${key}`} className="text-xs">{label}</Label>
+                {catalog.limits.map((limit) => (
+                  <div key={limit.key} className="space-y-1">
+                    <Label htmlFor={`limit-${limit.key}`} className="text-xs" title={limit.description}>{limit.label}</Label>
                     <Input
-                      id={`limit-${key}`}
+                      id={`limit-${limit.key}`}
                       type="number"
                       min={0}
-                      value={form.limits[key]}
-                      onChange={(event) => setLimit(key, Number(event.target.value) || 0)}
+                      value={Number(form.limits[limit.key] ?? 0)}
+                      onChange={(event) => setLimit(limit.key, Number(event.target.value) || 0)}
                       disabled={isPending}
                     />
                   </div>

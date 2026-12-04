@@ -36,7 +36,7 @@ describe("requireSuperAdminPage", () => {
     expect(redirect).toHaveBeenCalledWith("/auth/login");
   });
 
-  it("redirects authenticated non-super-admins away from the control plane", async () => {
+  it("redirects authenticated non-super-admins away from the administration area", async () => {
     const { auth, redirect } = await mocks();
     auth.mockResolvedValue({ user: { role: "ADMIN" } });
 

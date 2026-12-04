@@ -6,6 +6,7 @@ import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "@/lib/auth";
 import { fail } from "@/lib/action-result";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { z } from "zod";
 
 type ApiPlan = {
   id: string;
@@ -23,6 +24,9 @@ type ApiBusinessAdmin = {
   trial_ends_at: string | null;
   created_at: string;
   updated_at: string;
+  users_count?: number;
+  billed_total?: string;
+  arca_configured?: boolean;
   feature_overrides?: Record<string, unknown>;
   limit_overrides?: Record<string, unknown>;
 };
@@ -131,5 +135,104 @@ export const updateBusinessPlanAction = async (payload: {
   } catch (error) {
     console.error("Error updating business plan:", error);
     return fail(apiErrorMessage(error, "Error al actualizar el plan del negocio"));
+  }
+};
+
+
+const newBusinessSchema = z.object({
+  name: z.string().trim().min(1, "El nombre del negocio es obligatorio").max(200),
+  slug: z.string().trim().min(1, "El slug es obligatorio").max(100),
+  timezone: z.string().trim().max(100).optional(),
+  admin_name: z.string().trim().min(1, "El nombre del administrador es obligatorio").max(100),
+  admin_email: z.string().trim().email("El email del administrador no es v?lido"),
+  admin_password: z.string().min(8, "La contrase?a debe tener al menos 8 caracteres").max(200),
+});
+
+const editBusinessSchema = z.object({
+  name: z.string().trim().min(1, "El nombre es obligatorio").max(200),
+  slug: z.string().trim().min(1, "El slug es obligatorio").max(100),
+  timezone: z.string().trim().max(100).optional(),
+});
+
+const customPlanSchema = z.object({
+  features: z.record(z.string(), z.boolean()),
+  limits: z.record(z.string(), z.number().int().min(0)),
+});
+
+export const createBusinessAction = async (input: z.infer<typeof newBusinessSchema>) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = newBusinessSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inv?lidos");
+
+  try {
+    await apiFetch("/admin/businesses", {
+      method: "POST",
+      json: {
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        timezone: parsed.data.timezone || undefined,
+        admin_name: parsed.data.admin_name,
+        admin_email: parsed.data.admin_email,
+        admin_password: parsed.data.admin_password,
+      },
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Negocio y administrador creados" };
+  } catch (error) {
+    console.error("Create business failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo crear el negocio"));
+  }
+};
+
+export const updateBusinessAction = async (
+  businessId: string,
+  input: z.infer<typeof editBusinessSchema>,
+) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = editBusinessSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inv?lidos");
+
+  try {
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}`, {
+      method: "PATCH",
+      json: {
+        name: parsed.data.name,
+        slug: parsed.data.slug,
+        timezone: parsed.data.timezone || undefined,
+      },
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Negocio actualizado" };
+  } catch (error) {
+    console.error("Update business failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo actualizar el negocio"));
+  }
+};
+
+export const saveCustomPlanAction = async (
+  businessId: string,
+  input: z.infer<typeof customPlanSchema>,
+) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = customPlanSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos del plan inv?lidos");
+
+  try {
+    await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/custom-plan`, {
+      method: "PUT",
+      json: parsed.data,
+    });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    revalidateTag(CACHE_TAGS.BUSINESS, "max");
+    return { success: "Plan personalizado guardado para el negocio" };
+  } catch (error) {
+    console.error("Custom plan failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo guardar el plan personalizado"));
   }
 };
