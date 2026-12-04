@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PromoteUserButton } from "@/components/Superadmin/promote-button";
-import { auth } from "../../../../auth";
+import { requireSuperAdminPage } from "@/lib/superadmin";
 import { apiFetch } from "@/lib/api/client";
 import type { UserRole } from "@/lib/roles";
 
@@ -19,21 +19,21 @@ type ApiAdminUser = {
   email: string | null;
   role: string;
   status: string;
-  business_id: string;
+  business_id: string | null;
   business_name: string | null;
 };
 
 export default async function SuperAdminDashboard() {
-  await auth();
+  await requireSuperAdminPage();
   const users = await apiFetch<ApiAdminUser[]>("/admin/users?limit=500");
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-bold">User Management</h1>
+      <h1 className="text-3xl font-bold">Administradores de negocio</h1>
 
       <Card>
         <CardHeader>
-          <CardTitle>All Users</CardTitle>
+          <CardTitle>Administradores</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>

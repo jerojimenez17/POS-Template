@@ -1,8 +1,6 @@
-import { auth } from "@/lib/auth";
-import { UserRole } from "@/lib/roles";
-import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight, Shield, Calendar, Building, Hash } from "lucide-react";
+import { requireSuperAdminPage } from "@/lib/superadmin";
 import { FeaturesForm } from "./FeaturesForm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,6 +32,8 @@ type ApiBusiness = {
   owner_name: string | null;
   owner_email: string | null;
   created_at: string;
+  feature_overrides?: Record<string, unknown>;
+  limit_overrides?: Record<string, unknown>;
 };
 
 type ApiEntitlements = {
@@ -44,11 +44,7 @@ type ApiEntitlements = {
 };
 
 export default async function BusinessFeaturesPage({ params }: FeaturesPageProps) {
-  const session = await auth();
-
-  if (!session || session.user?.role !== UserRole.SUPER_ADMIN) {
-    redirect("/auth/login");
-  }
+  await requireSuperAdminPage();
 
   const { id } = await params;
   const [plans, business, entitlements] = await Promise.all([
@@ -92,6 +88,10 @@ export default async function BusinessFeaturesPage({ params }: FeaturesPageProps
     maxCashboxes: resolved.maxCashboxes,
     maxClients: resolved.maxClients,
     dailySalesLimit: resolved.dailySalesLimit,
+    dailyProductsLimit: resolved.dailyProductsLimit,
+    dailyClientsLimit: resolved.dailyClientsLimit,
+    featureOverrides: business.feature_overrides ?? {},
+    limitOverrides: business.limit_overrides ?? {},
   };
 
   const owner = {

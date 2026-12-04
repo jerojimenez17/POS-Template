@@ -1,6 +1,7 @@
 import { getBusinessArcaData } from "@/actions/arca";
 import { ArcaForm } from "@/components/Superadmin/arca-form";
 import { Button } from "@/components/ui/button";
+import { requireSuperAdminPage } from "@/lib/superadmin";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 
@@ -15,6 +16,8 @@ interface ArcaPageProps {
 }
 
 export default async function ArcaPage({ params }: ArcaPageProps) {
+  await requireSuperAdminPage();
+
   const { id } = await params;
   const data: { success?: ArcaData; error?: string } = await getBusinessArcaData(id);
 

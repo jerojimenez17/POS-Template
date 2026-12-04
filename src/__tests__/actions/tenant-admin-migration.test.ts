@@ -280,6 +280,43 @@ describe("superadmin.getAllBusinesses (API migration)", () => {
   });
 });
 
+describe("superadmin.promoteToAdmin (API migration)", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    (await mockedApiFetch()).mockReset();
+  });
+
+  it("rejects non super-admin sessions before creating a business", async () => {
+    (await mockedAuth()).mockResolvedValue({
+      user: { businessId: "business-1", role: "ADMIN" },
+    });
+    const apiFetch = await mockedApiFetch();
+
+    const { promoteToAdmin } = await import("@/actions/superadmin");
+    const result = await promoteToAdmin("user-1", "Business", "business");
+
+    expect(result).toEqual({ error: "No autorizado" });
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("creates the business for super-admins", async () => {
+    (await mockedAuth()).mockResolvedValue(SUPER_ADMIN_SESSION);
+    const apiFetch = await mockedApiFetch();
+    apiFetch.mockResolvedValue({ id: "business-2" });
+
+    const { promoteToAdmin } = await import("@/actions/superadmin");
+    const result = await promoteToAdmin("user-1", "Business", "business");
+
+    expect(apiFetch).toHaveBeenCalledWith("/admin/businesses", {
+      method: "POST",
+      json: { name: "Business", slug: "business", owner_user_id: "user-1" },
+    });
+    expect(result).toEqual({
+      success: "User promoted and business created.",
+    });
+  });
+});
+
 describe("superadmin.updateBusinessPlanAction (API migration)", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -311,6 +348,37 @@ describe("superadmin.updateBusinessPlanAction (API migration)", () => {
       {
         method: "PUT",
         json: { plan_name: "PRO", trial_ends_at: "2027-01-01T00:00:00Z" },
+      },
+    );
+    expect(result).toEqual({ success: true });
+  });
+
+  it("sends feature and limit overrides explicitly", async () => {
+    (await mockedAuth()).mockResolvedValue(SUPER_ADMIN_SESSION);
+    const apiFetch = await mockedApiFetch();
+    apiFetch
+      .mockResolvedValueOnce([{ id: "plan-pro", name: "PRO" }])
+      .mockResolvedValueOnce({ trial_ends_at: null })
+      .mockResolvedValueOnce({ plan: "PRO" });
+
+    const { updateBusinessPlanAction } = await import("@/actions/superadmin");
+    const result = await updateBusinessPlanAction({
+      businessId: "business-1",
+      planDefinitionId: "plan-pro",
+      featureOverrides: { hasAfipBilling: true },
+      limitOverrides: { maxUsers: 25 },
+    });
+
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      "/admin/businesses/business-1/entitlements",
+      {
+        method: "PUT",
+        json: {
+          plan_name: "PRO",
+          trial_ends_at: null,
+          feature_overrides: { hasAfipBilling: true },
+          limit_overrides: { maxUsers: 25 },
+        },
       },
     );
     expect(result).toEqual({ success: true });

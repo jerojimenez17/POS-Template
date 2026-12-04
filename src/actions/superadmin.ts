@@ -23,9 +23,16 @@ type ApiBusinessAdmin = {
   trial_ends_at: string | null;
   created_at: string;
   updated_at: string;
+  feature_overrides?: Record<string, unknown>;
+  limit_overrides?: Record<string, unknown>;
 };
 
 export const promoteToAdmin = async (userId: string, businessName: string, slug: string) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) {
+    return { error: "No autorizado" };
+  }
+
   try {
     await apiFetch("/admin/businesses", {
       method: "POST",
@@ -77,6 +84,8 @@ export const deleteBusiness = async (businessId: string) => {
 export const updateBusinessPlanAction = async (payload: {
   businessId: string;
   planDefinitionId: string;
+  featureOverrides?: Record<string, boolean>;
+  limitOverrides?: Record<string, number>;
 }) => {
   const session = await auth();
 
@@ -102,12 +111,19 @@ export const updateBusinessPlanAction = async (payload: {
         json: {
           plan_name: plan.name,
           trial_ends_at: business.trial_ends_at,
+          ...(payload.featureOverrides !== undefined
+            ? { feature_overrides: payload.featureOverrides }
+            : {}),
+          ...(payload.limitOverrides !== undefined
+            ? { limit_overrides: payload.limitOverrides }
+            : {}),
         },
       },
     );
 
     try {
       revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+      revalidateTag(CACHE_TAGS.BUSINESS, "max");
     } catch {
       // Ignore static generation store missing in test environments
     }

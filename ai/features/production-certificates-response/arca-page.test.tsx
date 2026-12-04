@@ -16,6 +16,9 @@ vi.mock("@/actions/arca", () => ({
     },
   }),
 }));
+vi.mock("@/lib/superadmin", () => ({
+  requireSuperAdminPage: vi.fn().mockResolvedValue({ user: { role: "SUPER_ADMIN" } }),
+}));
 vi.mock("@/components/Superadmin/arca-form", () => ({
   ArcaForm: ({ initialData }: { initialData: { cert?: string; key?: string } }) => (
     <div data-cert={initialData.cert} data-key={initialData.key} />

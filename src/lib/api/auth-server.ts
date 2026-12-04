@@ -14,7 +14,7 @@ type ApiUser = {
   email: string | null;
   role: string;
   status: string;
-  business_id: string;
+  business_id: string | null;
   email_verified: string | null;
   image: string | null;
 };
@@ -39,20 +39,20 @@ type TokenResponse = {
   access_token: string;
   expires_in: number;
   user: ApiUser;
-  business: ApiBusiness;
-  entitlements: ApiEntitlements;
+  business: ApiBusiness | null;
+  entitlements: ApiEntitlements | null;
 };
 
 type MeResponse = {
   user: ApiUser;
-  business: ApiBusiness;
-  entitlements: ApiEntitlements;
+  business: ApiBusiness | null;
+  entitlements: ApiEntitlements | null;
 };
 
 export type ApiIdentity = {
   user: ApiUser;
-  business: ApiBusiness;
-  entitlements: ApiEntitlements;
+  business: ApiBusiness | null;
+  entitlements: ApiEntitlements | null;
 };
 
 const INTERNAL_KEY = process.env.POS_API_INTERNAL_KEY;
@@ -156,20 +156,30 @@ export function flattenEntitlements(
 }
 
 export function identityToSessionUser(identity: ApiIdentity) {
+  const business = identity.business;
   return {
     id: identity.user.id,
     name: identity.user.name,
     email: identity.user.email,
     image: identity.user.image,
     role: identity.user.role,
-    businessId: identity.user.business_id,
-    businessName: identity.business.name,
-    businessSlug: identity.business.slug,
-    business: {
-      name: identity.business.name,
-      slug: identity.business.slug,
-      accountStatus: identity.business.account_status,
-      features: flattenEntitlements(identity.entitlements),
-    },
+    businessId: identity.user.business_id ?? null,
+    businessName: business?.name ?? null,
+    businessSlug: business?.slug ?? null,
+    business: business
+      ? {
+          name: business.name,
+          slug: business.slug,
+          accountStatus: business.account_status,
+          features: flattenEntitlements(
+            identity.entitlements ?? {
+              plan: "BASIC",
+              features: {},
+              limits: {},
+              source: "platform",
+            },
+          ),
+        }
+      : null,
   };
 }
