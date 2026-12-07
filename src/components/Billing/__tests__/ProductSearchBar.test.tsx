@@ -14,7 +14,14 @@ vi.mock("@/actions/stock", () => ({
   getProductByCode: (...args: unknown[]) => mockGetProductByCode(...args),
   getProductsByCode: (...args: unknown[]) => mockGetProductsByCode(...args),
   getProductsBySearch: (...args: unknown[]) => mockGetProductsBySearch(...args),
+  getPosProductByCode: (...args: unknown[]) => mockGetProductByCode(...args),
+  getPosProductsByCode: (...args: unknown[]) => mockGetProductsByCode(...args),
+  getPosProductsBySearch: (...args: unknown[]) => mockGetProductsBySearch(...args),
   getSuppliersForFilter: (...args: unknown[]) => mockGetSuppliersForFilter(...args),
+}));
+
+vi.mock("@/context/BranchContext", () => ({
+  useBranchContext: () => ({ featureEnabled: false, scope: "legacy", selectedBranchId: null }),
 }));
 
 vi.mock("@yudiel/react-qr-scanner", () => ({

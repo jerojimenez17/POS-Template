@@ -51,9 +51,13 @@ const Scanner = dynamic(
 import { getBrands } from "@/actions/brands";
 import { getSubcategories } from "@/actions/subcategories";
 import { getSuppliers, updateProduct } from "@/actions/stock";
+import { BranchProductPriceEditor } from "./BranchProductPriceEditor";
+import { BranchProductStockEditor } from "./BranchProductStockEditor";
+import { useBranchContext } from "@/context/BranchContext";
 
 import {
   Product,
+  ProductStockMode,
   Supplier,
   Brand,
   Category,
@@ -74,6 +78,7 @@ interface Props {
 }
 
 const ProductForm = ({ product, onClose }: Props) => {
+  const { featureEnabled: hasBranches } = useBranchContext();
   const [isPending, startTransition] = useTransition();
   const [uploadMessages, setUploadMessages] = useState<string[]>([]);
   const [errorMessages, setErrorMessages] = useState<string[]>([]);
@@ -93,6 +98,7 @@ const ProductForm = ({ product, onClose }: Props) => {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [existingImages, setExistingImages] = useState<{ id: string; url: string }[]>([]);
   const [imagesToDelete, setImagesToDelete] = useState<string[]>([]);
+  const [stockMode, setStockMode] = useState<ProductStockMode>(product?.stockMode ?? ProductStockMode.SHARED);
 
   const getInitialValues = (prod?: ProductExtended) => ({
     supplier: prod?.supplierId || prod?.supplier?.id || "",
@@ -124,6 +130,7 @@ const ProductForm = ({ product, onClose }: Props) => {
   useEffect(() => {
     if (product) {
       form.reset(getInitialValues(product));
+      setStockMode(product.stockMode);
     }
   }, [product, form]);
 
@@ -339,11 +346,12 @@ const ProductForm = ({ product, onClose }: Props) => {
 
   return (
     <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 overflow-y-auto flex-1 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent"
-      >
-        <div className="col-span-1 md:col-span-2 space-y-2">
+      <div className="@container/product-form flex min-h-0 min-w-0 flex-1 flex-col">
+        <form
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="grid w-full min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent @xl/product-form:grid-cols-2 [&>*]:min-w-0"
+        >
+        <div className="min-w-0 space-y-2 @xl/product-form:col-span-2">
           <FormField
             control={form.control}
             name="image"
@@ -460,7 +468,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="code"
@@ -485,7 +493,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="codebar"
@@ -493,12 +501,13 @@ const ProductForm = ({ product, onClose }: Props) => {
               <FormItem>
                 <FormLabel>Código de Barras</FormLabel>
                 <FormControl>
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 gap-2">
                     <Input
                       {...field}
                       onChange={(e) => field.onChange(e.target.value.replace(/"/g, "-"))}
                       placeholder="Ej: 7790001234567"
                       type="text"
+                      className="min-w-0 flex-1"
                       disabled={isPending}
                     />
                     <Button
@@ -521,7 +530,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="description"
@@ -544,7 +553,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="price"
@@ -572,7 +581,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="gain"
@@ -599,18 +608,26 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="flex flex-row items-end gap-2">
+        {product?.id && <BranchProductPriceEditor productId={product.id} />}
+        {product?.id && (
+          <BranchProductStockEditor
+            productId={product.id}
+            onStockModeChange={setStockMode}
+            onBusinessTotalChange={(amount) => form.setValue("amount", amount, { shouldDirty: true })}
+          />
+        )}
+        <div className="flex min-w-0 items-end gap-2">
           <FormField
             control={form.control}
             name="category"
             render={({ field }) => (
-              <FormItem className="flex-1">
+              <FormItem className="min-w-0 flex-1">
                 <FormLabel>
                   Categoria <span className="text-red-500">*</span>
                 </FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
-                    <SelectTrigger>
+                    <SelectTrigger className="min-w-0">
                       <SelectValue placeholder="Selecciona Categoria" />
                     </SelectTrigger>
                   </FormControl>
@@ -626,19 +643,19 @@ const ProductForm = ({ product, onClose }: Props) => {
               </FormItem>
             )}
           />
-          <div className="pt-1.5">
+          <div className="shrink-0">
             <CreateAttributeModal
               type="category"
               onSuccess={handleCategorySuccess}
             />
           </div>
         </div>
-        <div className="flex flex-row items-end gap-2">
+        <div className="flex min-w-0 items-end gap-2">
           <FormField
             control={form.control}
             name="subCategory"
             render={({ field }) => (
-              <FormItem className="flex-1">
+              <FormItem className="min-w-0 flex-1">
                 <FormLabel>Subcategoría</FormLabel>
                 <Select
                   onValueChange={field.onChange}
@@ -646,7 +663,7 @@ const ProductForm = ({ product, onClose }: Props) => {
                   disabled={!selectedCategoryId}
                 >
                   <FormControl>
-                    <SelectTrigger>
+                    <SelectTrigger className="min-w-0">
                       <SelectValue placeholder="Seleccionar" />
                     </SelectTrigger>
                   </FormControl>
@@ -662,7 +679,7 @@ const ProductForm = ({ product, onClose }: Props) => {
               </FormItem>
             )}
           />
-          <div className="pt-1.5">
+          <div className="shrink-0">
             <CreateAttributeModal
               type="subcategory"
               parentId={selectedCategoryId}
@@ -670,18 +687,18 @@ const ProductForm = ({ product, onClose }: Props) => {
             />
           </div>
         </div>
-        <div className="flex flex-row items-end gap-2">
+        <div className="flex min-w-0 items-end gap-2">
           <FormField
             control={form.control}
             name="brand"
             render={({ field }) => (
-              <FormItem className="flex-1">
+              <FormItem className="min-w-0 flex-1">
                 <FormLabel>
                   Marca <span className="text-red-500">*</span>
                 </FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
-                    <SelectTrigger>
+                    <SelectTrigger className="min-w-0">
                       <SelectValue placeholder="Seleccionar" />
                     </SelectTrigger>
                   </FormControl>
@@ -697,20 +714,20 @@ const ProductForm = ({ product, onClose }: Props) => {
               </FormItem>
             )}
           />
-          <div className="pt-1.5">
+          <div className="shrink-0">
             <CreateAttributeModal type="brand" onSuccess={handleBrandSuccess} />
           </div>
         </div>
-        <div className="flex flex-row items-end gap-2">
+        <div className="flex min-w-0 items-end gap-2">
           <FormField
             control={form.control}
             name="supplier"
             render={({ field }) => (
-              <FormItem className="flex-1">
+              <FormItem className="min-w-0 flex-1">
                 <FormLabel>Proveedor</FormLabel>
                 <Select onValueChange={field.onChange} value={field.value}>
                   <FormControl>
-                    <SelectTrigger>
+                    <SelectTrigger className="min-w-0">
                       <SelectValue placeholder="Seleccionar" />
                     </SelectTrigger>
                   </FormControl>
@@ -726,7 +743,7 @@ const ProductForm = ({ product, onClose }: Props) => {
               </FormItem>
             )}
           />
-          <div className="pt-1.5">
+          <div className="shrink-0">
             <CreateAttributeModal
               type="supplier"
               onSuccess={handleSupplierSuccess}
@@ -734,7 +751,7 @@ const ProductForm = ({ product, onClose }: Props) => {
           </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="client_bonus"
@@ -761,7 +778,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="unit"
@@ -789,24 +806,36 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <FormField
             control={form.control}
             name="amount"
             render={({ field }) => (
               <FormItem>
                 <FormLabel className="text-sm font-medium">
-                  Cantidad inicial <span className="text-red-500">*</span>
+                  {stockMode === ProductStockMode.BY_BRANCH
+                    ? "Stock total del negocio"
+                    : hasBranches
+                      ? "Stock compartido del negocio"
+                      : "Cantidad inicial"}
+                  {stockMode !== ProductStockMode.BY_BRANCH && <span className="text-red-500"> *</span>}
                 </FormLabel>
                 <FormControl>
-                  <Input type="number" {...field} disabled={isPending} />
+                  <Input
+                    type="number"
+                    {...field}
+                    disabled={isPending || (!!product && stockMode === ProductStockMode.BY_BRANCH)}
+                  />
                 </FormControl>
+                {stockMode === ProductStockMode.BY_BRANCH && (
+                  <p className="text-xs text-muted-foreground">El total se recalcula al ajustar el stock de una sucursal.</p>
+                )}
                 <FormMessage />
               </FormItem>
             )}
           />
         </div>
-        <div className="col-span-1 md:col-span-2 space-y-2">
+        <div className="min-w-0 space-y-2 @xl/product-form:col-span-2">
           <FormField
             control={form.control}
             name="details"
@@ -828,7 +857,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="col-span-1 md:col-span-2">
+        <div className="min-w-0 @xl/product-form:col-span-2">
           <FormField
             control={form.control}
             name="catalog"
@@ -855,7 +884,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
-        <div className="col-span-1 md:col-span-2 mt-2">
+        <div className="min-w-0 mt-2 @xl/product-form:col-span-2">
           <Button
             type="submit"
             disabled={isPending || uploadingImages}
@@ -878,7 +907,8 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           </Button>
         </div>
-      </form>
+        </form>
+      </div>
 
       {/* Scanner Modal Overlay */}
       {scannerOpen && (

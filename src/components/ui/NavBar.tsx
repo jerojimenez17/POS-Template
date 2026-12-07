@@ -28,6 +28,8 @@ import { UserButton } from "../auth/user-button";
 import { useSession } from "next-auth/react";
 import { Button } from "./button";
 import { LoginButton } from "../auth/login-button";
+import { BranchSelector } from "@/components/branches/BranchSelector";
+import { useBranchContext } from "@/context/BranchContext";
 
 //   {
 //     title: "Pedidos",
@@ -42,6 +44,7 @@ const font = Poppins({
 });
 export function NavigationMenuHeader() {
   const { data: session } = useSession();
+  const { featureEnabled: hasBranches } = useBranchContext();
   const businessName = session?.user?.businessName || "Stock.ia";
 
   return (
@@ -51,28 +54,55 @@ export function NavigationMenuHeader() {
         font.className
       )}
     >
-      <div className="flex grow w-full text-center">
-        <span
-          className={cn(
-            `text-center text-2xl font-semibold text-gray-800 mx-auto my-2`,
-            font.className
-          )}
-        >
-          <Link href="/">
-            <h1 className="mx-auto dark:text-gray-50">{businessName}</h1>
-          </Link>
-          {/* <Image
-            className={`w-32 h-12 antialiased`}
-            height={100}
-            style={{ objectFit: "none" }}
-            width={100}
-            src={
-              "https://firebasestorage.googleapis.com/v0/b/vcda-app.appspot.com/o/logoRoot2.png?alt=media&token=428dc1cd-26b0-4516-8f5b-f656b89d028b"
-            }
-            alt="VCD"
-          /> */}
-        </span>
-      </div>
+      {hasBranches ? (
+        <div className="flex min-w-0 grow items-center justify-between gap-3 px-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link href="/" className="min-w-0">
+              <h1 className={cn("truncate text-lg font-semibold text-gray-800 dark:text-gray-50 sm:text-xl", font.className)}>
+                {businessName}
+              </h1>
+            </Link>
+            <BranchSelector />
+          </div>
+          <div className="mr-1 my-auto flex shrink-0 items-center gap-x-4">
+            <ThemeToggle />
+            {session ? (
+              <UserButton />
+            ) : (
+              <LoginButton>
+                <Button variant="default" size="sm">Iniciar Sesión</Button>
+              </LoginButton>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex grow w-full text-center">
+            <span
+              className={cn(
+                "mx-auto my-2 text-center text-2xl font-semibold text-gray-800",
+                font.className
+              )}
+            >
+              <Link href="/">
+                <h1 className="mx-auto dark:text-gray-50">{businessName}</h1>
+              </Link>
+            </span>
+          </div>
+          <div className="mr-4 my-auto flex items-center gap-x-4">
+            <ThemeToggle />
+            {session ? (
+              <UserButton />
+            ) : (
+              <LoginButton>
+                <Button variant="default" size="sm">
+                  Iniciar Sesión
+                </Button>
+              </LoginButton>
+            )}
+          </div>
+        </>
+      )}
       {/* <NavigationMenu className="my-1 p-1 h-10 z-50 w-18">
         <NavigationMenuList>
           {true && (
@@ -117,18 +147,6 @@ export function NavigationMenuHeader() {
           </NavigationMenuItem>
         </NavigationMenuList>
       </NavigationMenu> */}
-      <div className="mr-4 my-auto flex items-center gap-x-4">
-        <ThemeToggle />
-        {session ? (
-          <UserButton />
-        ) : (
-          <LoginButton>
-            <Button variant="default" size="sm">
-              Iniciar Sesión
-            </Button>
-          </LoginButton>
-        )}
-      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { openSession, closeSession } from "@/actions/cashbox";
 vi.mock("@/lib/db", () => ({
   db: {
     cashboxSession: {
+      count: vi.fn().mockResolvedValue(0),
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("../../../auth", () => ({
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 describe("Cashbox Sessions - Server Actions", () => {
@@ -91,6 +93,7 @@ describe("Cashbox Sessions - Server Actions", () => {
       (authModule.auth as any).mockResolvedValueOnce({
         user: { id: "user-no-cashbox", businessId: "business-123", cashboxId: null },
       });
+      (db.cashboxSession.findFirst as any).mockResolvedValue(null);
       // Also mock user DB lookup to return no cashbox
       (db.user.findUnique as any).mockResolvedValueOnce({ cashboxId: null });
 

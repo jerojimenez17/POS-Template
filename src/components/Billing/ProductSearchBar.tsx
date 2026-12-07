@@ -1,10 +1,11 @@
 "use client";
-import React, { useState, useRef, useEffect } from "react";
-import { getProductByCode, getProductsByCode, getProductsBySearch, getSuppliersForFilter } from "@/actions/stock";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { getPosProductByCode, getPosProductsByCode, getPosProductsBySearch, getSuppliersForFilter } from "@/actions/stock";
 import { ProductPrismaAdapter } from "@/models/ProductPrismaAdapter";
 import Product from "@/models/Product";
 import { IDetectedBarcode, Scanner } from "@yudiel/react-qr-scanner";
 import { cn } from "@/lib/utils";
+import { useBranchContext } from "@/context/BranchContext";
 
 interface SupplierOption {
   id: string;
@@ -19,6 +20,8 @@ interface ProductSearchBarProps {
 }
 
 const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock, searchInputRef }: ProductSearchBarProps) => {
+  const { featureEnabled: hasBranches, scope: branchScope } = useBranchContext();
+  const requiresBranch = hasBranches && branchScope !== "branch";
   const [searchCode, setSearchCode] = useState("");
   const searchCodeRef = useRef("");
   const [suggestions, setSuggestions] = useState<Product[]>([]);
@@ -89,27 +92,40 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
-  const performSearch = async (value: string, supId: string) => {
+  const performSearch = useCallback(async (value: string, supId: string) => {
+    if (requiresBranch) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
     try {
-      const results = await getProductsBySearch(value, supId || undefined);
+      const results = await getPosProductsBySearch(value, supId || undefined);
       setSuggestions(results.map(ProductPrismaAdapter.toDomain));
     } finally {
       setIsSearching(false);
     }
-  };
+  }, [requiresBranch]);
 
   // Refresh suggestions when supplier changes and there's an active search
   useEffect(() => {
-    if (searchCodeRef.current.length >= 2) {
+    if (!requiresBranch && searchCodeRef.current.length >= 2) {
       setIsSearching(true);
       performSearch(searchCodeRef.current, supplierId);
     }
-  }, [supplierId]);
+  }, [performSearch, requiresBranch, supplierId]);
 
   const handleSearch = (value: string) => {
     setSearchCode(value);
     searchCodeRef.current = value;
     setSelectedIndex(-1);
+
+    if (requiresBranch) {
+      setSuggestions([]);
+      if (value.trim()) setErrorMessage(branchScope === "unassigned"
+        ? "No tienes una sucursal asignada."
+        : "Selecciona una sucursal antes de buscar productos.");
+      return;
+    }
 
     // eslint-disable-next-line react-hooks/purity
     const now = Date.now();
@@ -171,9 +187,15 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
   };
 
   const processBarcode = async (code: string) => {
+    if (requiresBranch) {
+      setErrorMessage(branchScope === "unassigned"
+        ? "No tienes una sucursal asignada."
+        : "Selecciona una sucursal antes de buscar productos.");
+      return;
+    }
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
     if (supplierId) {
-      const product = await getProductByCode(code, supplierId);
+      const product = await getPosProductByCode(code, supplierId);
       if (!product) {
         setErrorMessage("Producto no encontrado");
       } else {
@@ -181,7 +203,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
         addProductDirect(adaptedProduct);
       }
     } else {
-      const products = await getProductsByCode(code);
+      const products = await getPosProductsByCode(code);
       if (products.length === 0) {
         setErrorMessage("Producto no encontrado");
       } else if (products.length === 1) {
@@ -199,10 +221,16 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
   };
 
   const handleAddProduct = async (code: string) => {
+    if (requiresBranch) {
+      setErrorMessage(branchScope === "unassigned"
+        ? "No tienes una sucursal asignada."
+        : "Selecciona una sucursal antes de buscar productos.");
+      return;
+    }
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
     if (barcodeTimeout.current) clearTimeout(barcodeTimeout.current);
     if (supplierId) {
-      const product = await getProductByCode(code, supplierId);
+      const product = await getPosProductByCode(code, supplierId);
       if (!product) {
         setErrorMessage("Producto no encontrado");
         return;
@@ -210,7 +238,7 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
       const adaptedProduct = ProductPrismaAdapter.toDomain(product);
       addProductDirect(adaptedProduct);
     } else {
-      const products = await getProductsByCode(code);
+      const products = await getPosProductsByCode(code);
       if (products.length === 0) {
         setErrorMessage("Producto no encontrado");
         return;
@@ -280,8 +308,8 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
                 }
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
-                if (suggestions.length === 0) {
-                  getProductsBySearch("", supplierId || undefined).then(results => {
+                  if (suggestions.length === 0) {
+                  getPosProductsBySearch("", supplierId || undefined).then(results => {
                     setSuggestions(results.map(ProductPrismaAdapter.toDomain));
                     setSelectedIndex(0);
                   });
@@ -442,6 +470,14 @@ const ProductSearchBar = ({ onProductAdd, hasSupplierFilter, allowNegativeStock,
           </svg>
         </button>
       </div>
+
+      {requiresBranch && (
+        <p className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+          {branchScope === "unassigned"
+            ? "No tienes una sucursal asignada. Pide al administrador que te asigne una."
+            : "Selecciona una sucursal en el encabezado para buscar y vender."}
+        </p>
+      )}
 
       {errorMessage && (
         <div className="text-red-500 mt-2 text-sm font-medium">{errorMessage}</div>

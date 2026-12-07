@@ -12,6 +12,14 @@ const mockGetProductsBySearch = vi.fn().mockResolvedValue([]);
 vi.mock("@/actions/stock", () => ({
   getProductByCode: (...args: unknown[]) => mockGetProductByCode(...args),
   getProductsBySearch: (...args: unknown[]) => mockGetProductsBySearch(...args),
+  getProductsByCode: vi.fn().mockResolvedValue([]),
+  getPosProductByCode: (...args: unknown[]) => mockGetProductByCode(...args),
+  getPosProductsBySearch: (...args: unknown[]) => mockGetProductsBySearch(...args),
+  getPosProductsByCode: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("@/context/BranchContext", () => ({
+  useBranchContext: () => ({ featureEnabled: false, scope: "legacy", selectedBranchId: null }),
 }));
 
 vi.mock("@/actions/business", () => ({

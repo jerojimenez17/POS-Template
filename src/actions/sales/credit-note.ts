@@ -2,6 +2,9 @@
 
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
+import { resolveBranchScope } from "@/lib/server/branch-context";
+import { applyProductStockChanges } from "@/lib/server/stock-scope";
 import { preflightCreditNoteBillingConfiguration } from "@/lib/server/arca-billing";
 import {
   issuePreparedAfipVoucher,
@@ -58,7 +61,14 @@ interface CreditNoteTransactionClient {
   saleReturnItem: { createMany: (args: unknown) => Promise<unknown> };
   product: { update: (args: unknown) => Promise<unknown> };
   stockMovement: { createMany: (args: unknown) => Promise<unknown> };
-  cashboxSession: { findFirst: (args: unknown) => Promise<{ id: string; cashboxId: string } | null> };
+  cashboxSession: {
+    findFirst: (args: unknown) => Promise<{
+      id: string;
+      cashboxId: string;
+      branchId: string | null;
+      cashbox: { branchId: string | null };
+    } | null>;
+  };
   cashBox: { update: (args: unknown) => Promise<unknown> };
   cashMovement: { create: (args: unknown) => Promise<unknown> };
 }
@@ -185,6 +195,11 @@ export async function createCreditNoteAction(input: unknown): Promise<CreateCred
       return { success: false, error: "La venta no existe o no está pagada", code: "NOT_ELIGIBLE" };
     }
     const saleOrder = order;
+    const branchScope = await resolveBranchScope({ userId, businessId, role: session.user.role });
+    if (branchScope.featureEnabled
+      && (branchScope.scope !== "branch" || !saleOrder.branchId || branchScope.branchId !== saleOrder.branchId)) {
+      return { success: false, error: "Selecciona la sucursal de la venta para emitir la Nota de Crédito", code: "NOT_ELIGIBLE" };
+    }
 
     const returnRows = ((order.returns ?? (order as unknown as { saleReturns?: unknown[] }).saleReturns ?? []) as unknown) as SaleReturnRecord[];
     if (returnRows.some((item) => item.kind === "MANUAL_RETURN"
@@ -238,8 +253,13 @@ export async function createCreditNoteAction(input: unknown): Promise<CreateCred
     }
     let selectedCashbox: { id: string; cashboxId: string } | undefined;
     const selectOpenCashbox = async (): Promise<boolean> => {
-      const active = await db.cashboxSession.findFirst({ where: { businessId, userId, status: "OPEN" } });
+      const active = await db.cashboxSession.findFirst({
+        where: { businessId, userId, status: "OPEN" },
+        select: { id: true, cashboxId: true, branchId: true, cashbox: { select: { branchId: true } } },
+      });
       if (!active) return false;
+      if (branchScope.featureEnabled
+        && (active.branchId !== saleOrder.branchId || active.cashbox.branchId !== saleOrder.branchId)) return false;
       selectedCashbox = active;
       return true;
     };
@@ -533,8 +553,15 @@ export async function createCreditNoteAction(input: unknown): Promise<CreateCred
           const transaction = tx as unknown as CreditNoteTransactionClient;
           // Recheck the actor's session inside the transaction before claiming
           // the pending row or changing any local inventory/cash state.
-          const active = await transaction.cashboxSession.findFirst({ where: { id: cashboxSession.id, businessId, userId, status: "OPEN" } });
+          const active = await transaction.cashboxSession.findFirst({
+            where: { id: cashboxSession.id, businessId, userId, status: "OPEN" },
+            select: { id: true, cashboxId: true, branchId: true, cashbox: { select: { branchId: true } } },
+          });
           if (!active) throw new Error("Open cashbox session is required");
+          if (branchScope.featureEnabled
+            && (active.branchId !== saleOrder.branchId || active.cashbox.branchId !== saleOrder.branchId)) {
+            throw new Error("The open cashbox session does not match the sale branch");
+          }
           const claim = await transaction.saleReturn.updateMany({
             where: { id: returnRow.id, status: "PENDING" },
             data: { status: "AUTHORIZED", authorizedAt: new Date() },
@@ -552,8 +579,16 @@ export async function createCreditNoteAction(input: unknown): Promise<CreateCred
               refundAmount: item.subTotal ?? item.price * item.quantity,
             })),
           });
-          for (const item of saleOrder.items) {
-            await transaction.product.update({ where: { id: item.productId as string }, data: { amount: { increment: item.quantity } } });
+          if (branchScope.featureEnabled) {
+            await applyProductStockChanges(tx as Prisma.TransactionClient, actorBusinessId, saleOrder.items.map((item) => ({
+              productId: item.productId as string,
+              change: item.quantity,
+              branchId: saleOrder.branchId,
+            })), false);
+          } else {
+            for (const item of saleOrder.items) {
+              await transaction.product.update({ where: { id: item.productId as string }, data: { amount: { increment: item.quantity } } });
+            }
           }
           await transaction.stockMovement.createMany({
             data: saleOrder.items.map((item) => ({
@@ -563,6 +598,7 @@ export async function createCreditNoteAction(input: unknown): Promise<CreateCred
               orderId: saleOrder.id,
               businessId,
               reason: `Nota de Crédito #${returnRow.id}`,
+              ...(saleOrder.branchId ? { branchId: saleOrder.branchId } : {}),
             })),
           });
           await transaction.cashBox.update({ where: { id: active.cashboxId }, data: { total: { decrement: saleOrder.total } } });

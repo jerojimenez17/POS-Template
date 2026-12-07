@@ -5,6 +5,7 @@ import {
   deleteShortcutConfigAction,
   getProductByShortcutAction,
 } from "@/actions/shortcuts";
+import type { ShortcutKey } from "@/models/ShortcutConfig";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 
@@ -30,6 +31,18 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
+
+const authMock = auth as unknown as {
+  mockResolvedValue: (value: unknown) => void;
+};
+
+function expectActionFailure(
+  result: { success?: boolean; error?: string },
+): asserts result is { success: false; error: string } {
+  if (result.success !== false || typeof result.error !== "string") {
+    throw new Error("Expected the action to return a failure result");
+  }
+}
 
 describe("Shortcut Server Actions", () => {
   const mockBusinessId = "business-123";
@@ -57,18 +70,6 @@ describe("Shortcut Server Actions", () => {
     codebar: "",
   };
 
-  const mockConfigView = {
-    id: "config-1",
-    key: "F1" as const,
-    productId: "product-1",
-    product: {
-      id: "product-1",
-      description: "Producto Precio Variable",
-      code: "VAR001",
-      salePrice: 0,
-    },
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -76,7 +77,7 @@ describe("Shortcut Server Actions", () => {
   // ───────── Authentication ─────────
 
   it("should return 'No autorizado' when there is no session", async () => {
-    vi.mocked(auth).mockResolvedValue(null);
+    authMock.mockResolvedValue(null);
 
     const result1 = await getShortcutConfigsAction(mockBusinessId);
     expect(result1).toEqual({ error: "No autorizado" });
@@ -92,7 +93,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should return 'No autorizado' when session has no businessId", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1" },
       expires: "1",
     });
@@ -113,7 +114,7 @@ describe("Shortcut Server Actions", () => {
   // ───────── getShortcutConfigsAction ─────────
 
   it("should return configs for a valid business", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -156,7 +157,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should return empty array when no configs exist", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -169,7 +170,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should handle database error in getShortcutConfigsAction", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -180,17 +181,14 @@ describe("Shortcut Server Actions", () => {
 
     const result = await getShortcutConfigsAction(mockBusinessId);
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBeDefined();
-      expect(typeof result.error).toBe("string");
-    }
+    expectActionFailure(result);
+    expect(typeof result.error).toBe("string");
   });
 
   // ───────── saveShortcutConfigAction ─────────
 
   it("should create a new shortcut config (upsert insert)", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -232,7 +230,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should update an existing shortcut config (upsert update)", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -274,41 +272,37 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should validate that key is one of F1, F2, F3", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
 
     const result = await saveShortcutConfigAction(
       mockBusinessId,
-      "F4" as any,
+      "F4" as unknown as ShortcutKey,
       "product-1"
     );
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBeDefined();
-    }
+    expectActionFailure(result);
+    expect(result.error).toBeDefined();
     expect(db.shortcutConfig.upsert).not.toHaveBeenCalled();
   });
 
   it("should validate that productId is not empty", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
 
     const result = await saveShortcutConfigAction(mockBusinessId, "F1", "");
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toContain("Producto");
-    }
+    expectActionFailure(result);
+    expect(result.error).toContain("Producto");
     expect(db.shortcutConfig.upsert).not.toHaveBeenCalled();
   });
 
   it("should handle database error in saveShortcutConfigAction", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -319,16 +313,14 @@ describe("Shortcut Server Actions", () => {
 
     const result = await saveShortcutConfigAction(mockBusinessId, "F1", "product-1");
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBeDefined();
-    }
+    expectActionFailure(result);
+    expect(result.error).toBeDefined();
   });
 
   // ───────── deleteShortcutConfigAction ─────────
 
   it("should delete an existing shortcut config", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -351,7 +343,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should handle error when deleting non-existent config", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -362,16 +354,14 @@ describe("Shortcut Server Actions", () => {
 
     const result = await deleteShortcutConfigAction(mockBusinessId, "F1");
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBeDefined();
-    }
+    expectActionFailure(result);
+    expect(result.error).toBeDefined();
   });
 
   // ───────── getProductByShortcutAction ─────────
 
   it("should return product when shortcut is configured", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -398,7 +388,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should return null when shortcut is not configured", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -411,7 +401,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should handle database error in getProductByShortcutAction", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -422,16 +412,14 @@ describe("Shortcut Server Actions", () => {
 
     const result = await getProductByShortcutAction("F1");
 
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBeDefined();
-    }
+    expectActionFailure(result);
+    expect(result.error).toBeDefined();
   });
 
   // ─── Bug A: missing { success: true, data: null } handling ───
 
   it("should return { success: true, data: null } when config exists but product is null (Bug A)", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -459,7 +447,7 @@ describe("Shortcut Server Actions", () => {
   });
 
   it("should use overrideBusinessId when provided to getProductByShortcutAction (Bug A fix)", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId }, // session has "business-123"
       expires: "1",
     });
@@ -476,7 +464,7 @@ describe("Shortcut Server Actions", () => {
     vi.mocked(db.shortcutConfig.findUnique).mockResolvedValue(mockShortcutConfig);
 
     // Calling with overrideBusinessId — the server action should use it instead of session's businessId
-    const result = await getProductByShortcutAction("F1", overrideBusinessId as any);
+    const result = await getProductByShortcutAction("F1", overrideBusinessId);
 
     expect(result).toEqual({ success: true, data: mockProduct });
     expect(db.shortcutConfig.findUnique).toHaveBeenCalledWith({
@@ -490,7 +478,7 @@ describe("Shortcut Server Actions", () => {
   // ─── Bug B: getShortcutConfigsAction with null product relation ───
 
   it("should include configs with null product relation in getShortcutConfigsAction results (Bug B)", async () => {
-    vi.mocked(auth).mockResolvedValue({
+    authMock.mockResolvedValue({
       user: { id: "user-1", businessId: mockBusinessId },
       expires: "1",
     });
@@ -520,14 +508,14 @@ describe("Shortcut Server Actions", () => {
 
     const result = await getShortcutConfigsAction(mockBusinessId);
 
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data).toHaveLength(2);
-      // Config with valid product
-      expect(result.data[0].product).not.toBeNull();
-      expect(result.data[0].product?.id).toBe("product-1");
-      // Config with deleted product — product must be null, NOT filtered out
-      expect(result.data[1].product).toBeNull();
+    if (!("success" in result) || result.success !== true) {
+      throw new Error("Expected shortcut configs to load successfully");
     }
+    expect(result.data).toHaveLength(2);
+    // Config with valid product
+    expect(result.data[0].product).not.toBeNull();
+    expect(result.data[0].product?.id).toBe("product-1");
+    // Config with deleted product — product must be null, NOT filtered out
+    expect(result.data[1].product).toBeNull();
   });
 });

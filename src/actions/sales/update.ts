@@ -10,6 +10,8 @@ import { Prisma } from "@prisma/client";
 import { consumeAuthorizedFiscalSnapshotGrant } from "@/lib/server/fiscal-snapshot-grant";
 import { consumeAuthorizedArcaQrGrant, getTenantIssuerCuit } from "@/lib/server/authorized-arca-qr-grant";
 import { logQrTelemetry } from "@/lib/server/qr-telemetry";
+import { resolveBranchScope } from "@/lib/server/branch-context";
+import { applyProductStockChanges } from "@/lib/server/stock-scope";
 interface UpdateCaeInput {
   CAE: {
     CAE: string;
@@ -185,26 +187,26 @@ export const updateOrderCaeAction = async (
 export const deleteOrderAction = async (orderId: string) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
-  if (!businessId) return { error: "No autorizado" };
+  const userId = session?.user?.id;
+  if (!session?.user || !businessId || !userId || session.user.role !== "ADMIN") return { error: "No autorizado" };
 
   try {
+    const branchScope = await resolveBranchScope({ userId, businessId, role: session.user.role });
     const order = await db.order.findFirst({
       where: { id: orderId, businessId },
       include: { items: true },
     });
 
     if (!order) return { error: "Orden no encontrada" };
+    if (branchScope.featureEnabled
+      && (branchScope.scope !== "branch" || !order.branchId || branchScope.branchId !== order.branchId)) {
+      return { error: "Selecciona la sucursal de la venta para eliminarla" };
+    }
 
     await db.$transaction(async (tx) => {
-      // Restore stock for each item
-      for (const item of order.items) {
-        if (item.productId) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { amount: { increment: item.quantity }, last_update: new Date() },
-          });
-        }
-      }
+      await applyProductStockChanges(tx, businessId, order.items.flatMap((item) => item.productId
+        ? [{ productId: item.productId, change: item.quantity, branchId: order.branchId }]
+        : []), false);
 
       // Delete the order (cascades to items, movements, etc.)
       await tx.order.delete({

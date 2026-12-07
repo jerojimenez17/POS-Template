@@ -8,6 +8,7 @@ import type { Prisma } from "@prisma/client";
 import { normalizePaymentMethod } from "@/utils/payment-methods";
 import { classifySalesSearchPresentation } from "@/services/sales-document-classification";
 import { mapOrderToBillState } from "./history";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 export interface SalesFilters {
   // FACTURA_C is retained as the token emitted by the current UI. Both it and
@@ -17,6 +18,7 @@ export interface SalesFilters {
   startDate?: string;
   endDate?: string;
   seller?: string;
+  branchId?: string;
 }
 
 export interface GetSalesParams {
@@ -42,12 +44,31 @@ export const getSalesAction = async (
     const businessId = session?.user?.businessId;
     if (!businessId) return { sales: [], nextCursor: null };
 
+    const userId = session.user.id;
+    if (!userId) return { sales: [], nextCursor: null };
+    const branchScope = await resolveBranchScope({
+      userId,
+      businessId,
+      role: session.user.role,
+    });
+    if (branchScope.scope === "unassigned") return { sales: [], nextCursor: null };
+
     const requestedTake = params?.take ?? PAGINATION.SALES_MAX;
     const take = Number.isFinite(requestedTake)
       ? Math.min(Math.max(Math.floor(requestedTake), 1), PAGINATION.SALES_MAX)
       : PAGINATION.SALES_MAX;
     const filters = params?.filters;
     const where: Prisma.OrderWhereInput = { businessId, paidStatus: "pago" };
+    if (branchScope.scope === "branch") {
+      // The persisted USER assignment or ADMIN selection is authoritative.
+      where.branchId = branchScope.branchId;
+    } else if (branchScope.scope === "all" && filters?.branchId) {
+      // The tenant predicate remains mandatory, so an external branch ID can
+      // never reveal orders from another Business.
+      where.branchId = filters.branchId;
+    } else if (filters?.branchId && branchScope.scope === "legacy") {
+      return { sales: [], nextCursor: null };
+    }
     if (filters?.seller) where.seller = filters.seller;
     if (filters?.paymentMethods?.length) {
       const paymentMethods = [...new Set(filters.paymentMethods.map(normalizePaymentMethod))];

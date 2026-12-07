@@ -40,6 +40,7 @@ import { Toaster } from "sonner";
 
 import { AuthProvider } from "@/components/auth/SessionProvider";
 import { WebVitals } from "@/components/WebVitals";
+import { BranchContextProvider } from "@/context/BranchContext";
 
 export default function RootLayout({
   children,
@@ -58,6 +59,7 @@ export default function RootLayout({
             className={`${geistSans.variable} ${geistMono.variable} ${poppins.className} antialiased min-h-screen overflow-x-hidden`}
             >
             <AuthProvider>
+            <BranchContextProvider>
             <CashboxProvider>
             <ThemeProvider>
               <FiltersProvider>
@@ -71,6 +73,7 @@ export default function RootLayout({
         </FiltersProvider>
       </ThemeProvider>
             </CashboxProvider>
+            </BranchContextProvider>
             </AuthProvider>
           </body>
     </html>

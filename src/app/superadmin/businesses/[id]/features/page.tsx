@@ -56,6 +56,7 @@ export default async function BusinessFeaturesPage({ params }: FeaturesPageProps
     hasSupplierFilter: false,
     hasBudget: false,
     hasNegativeStock: false,
+    hasBranches: false,
     maxUsers: 1,
     maxProducts: 100,
   };

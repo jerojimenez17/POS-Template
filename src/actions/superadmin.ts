@@ -1,11 +1,30 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { UserRole, Plan } from "@prisma/client";
+import { UserRole, Plan, ProductStockMode } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "@/lib/auth";
 import { fail } from "@/lib/action-result";
+import { z } from "zod";
+import { lockBusinessBranchOperations } from "@/lib/server/branch-operation-lock";
+
+const updateBusinessFeaturesSchema = z.object({
+  businessId: z.string().trim().min(1),
+  plan: z.nativeEnum(Plan),
+  hasAfipBilling: z.boolean(),
+  hasPublicCatalog: z.boolean(),
+  hasClientLedger: z.boolean(),
+  hasMultiCashbox: z.boolean(),
+  hasSupplierFilter: z.boolean(),
+  hasBudget: z.boolean(),
+  hasNegativeStock: z.boolean(),
+  hasBranches: z.boolean().optional(),
+  maxUsers: z.number().int().positive(),
+  maxProducts: z.number().int().positive(),
+});
+
+type UpdateBusinessFeaturesInput = z.infer<typeof updateBusinessFeaturesSchema>;
 
 export const promoteToAdmin = async (userId: string, businessName: string, slug: string) => {
   try {
@@ -99,61 +118,100 @@ export const deleteBusiness = async (businessId: string) => {
     }
 };
 
-export const updateBusinessFeaturesAction = async (payload: {
-  businessId: string;
-  plan: Plan;
-  hasAfipBilling: boolean;
-  hasPublicCatalog: boolean;
-  hasClientLedger: boolean;
-  hasMultiCashbox: boolean;
-  hasSupplierFilter: boolean;
-  hasBudget: boolean;
-  hasNegativeStock: boolean;
-  maxUsers: number;
-  maxProducts: number;
-}) => {
+export const updateBusinessFeaturesAction = async (payload: UpdateBusinessFeaturesInput) => {
   const session = await auth();
 
   if (session?.user?.role !== UserRole.SUPER_ADMIN) {
     return { success: false, error: "No autorizado" };
   }
 
+  const validatedPayload = updateBusinessFeaturesSchema.safeParse(payload);
+  if (!validatedPayload.success) return { success: false, error: "Datos de características inválidos" };
+  const input = validatedPayload.data;
+
   try {
     await db.$transaction(async (tx) => {
+      await lockBusinessBranchOperations(tx, input.businessId);
+
       const business = await tx.business.findUnique({
-        where: { id: payload.businessId },
+        where: { id: input.businessId },
       });
 
       if (!business) {
         throw new Error("Negocio no encontrado");
       }
 
+      const existingFeatures = input.hasBranches === undefined || input.hasBranches === false
+        ? await tx.businessFeatures.findUnique({ where: { businessId: input.businessId } })
+        : null;
+      const hasBranches = input.hasBranches ?? existingFeatures?.hasBranches ?? false;
+
+      if (existingFeatures?.hasBranches === true && !hasBranches) {
+        const openSessions = await tx.cashboxSession.findMany({
+          where: {
+            businessId: input.businessId,
+            status: "OPEN",
+            OR: [
+              { branchId: { not: null } },
+              { cashbox: { branchId: { not: null } } },
+            ],
+          },
+          select: {
+            id: true,
+            startTime: true,
+            user: { select: { name: true, email: true } },
+            branch: { select: { name: true } },
+            cashbox: { select: { name: true, branch: { select: { name: true } } } },
+          },
+          orderBy: { startTime: "asc" },
+        });
+        if (openSessions.length > 0) {
+          const details = openSessions.map((item) => {
+            const branchName = item.branch?.name ?? item.cashbox.branch?.name ?? "Sucursal";
+            const cashierName = item.user.name ?? item.user.email ?? "Vendedor";
+            return `${branchName} / ${item.cashbox.name} (${cashierName}, ${item.startTime.toLocaleString("es-AR")})`;
+          }).join("; ");
+          throw new Error(`Cierra las cajas de sucursal abiertas antes de desactivar Sucursales: ${details}.`);
+        }
+
+        const branchStockProductCount = await tx.product.count({
+          where: { businessId: input.businessId, stockMode: ProductStockMode.BY_BRANCH },
+        });
+        if (branchStockProductCount > 0) {
+          throw new Error(
+            `No se puede desactivar Sucursales mientras ${branchStockProductCount} producto(s) mantengan stock por sucursal. Consolida esos productos a stock compartido y reintenta.`,
+          );
+        }
+      }
+
       await tx.businessFeatures.upsert({
-        where: { businessId: payload.businessId },
+        where: { businessId: input.businessId },
         update: {
-          plan: payload.plan,
-          hasAfipBilling: payload.hasAfipBilling,
-          hasPublicCatalog: payload.hasPublicCatalog,
-          hasClientLedger: payload.hasClientLedger,
-          hasMultiCashbox: payload.hasMultiCashbox,
-          hasSupplierFilter: payload.hasSupplierFilter,
-          hasBudget: payload.hasBudget,
-          hasNegativeStock: payload.hasNegativeStock,
-          maxUsers: payload.maxUsers,
-          maxProducts: payload.maxProducts,
+          plan: input.plan,
+          hasAfipBilling: input.hasAfipBilling,
+          hasPublicCatalog: input.hasPublicCatalog,
+          hasClientLedger: input.hasClientLedger,
+          hasMultiCashbox: input.hasMultiCashbox,
+          hasSupplierFilter: input.hasSupplierFilter,
+          hasBudget: input.hasBudget,
+          hasNegativeStock: input.hasNegativeStock,
+          hasBranches,
+          maxUsers: input.maxUsers,
+          maxProducts: input.maxProducts,
         },
         create: {
-          businessId: payload.businessId,
-          plan: payload.plan,
-          hasAfipBilling: payload.hasAfipBilling,
-          hasPublicCatalog: payload.hasPublicCatalog,
-          hasClientLedger: payload.hasClientLedger,
-          hasMultiCashbox: payload.hasMultiCashbox,
-          hasSupplierFilter: payload.hasSupplierFilter,
-          hasBudget: payload.hasBudget,
-          hasNegativeStock: payload.hasNegativeStock,
-          maxUsers: payload.maxUsers,
-          maxProducts: payload.maxProducts,
+          businessId: input.businessId,
+          plan: input.plan,
+          hasAfipBilling: input.hasAfipBilling,
+          hasPublicCatalog: input.hasPublicCatalog,
+          hasClientLedger: input.hasClientLedger,
+          hasMultiCashbox: input.hasMultiCashbox,
+          hasSupplierFilter: input.hasSupplierFilter,
+          hasBudget: input.hasBudget,
+          hasNegativeStock: input.hasNegativeStock,
+          hasBranches,
+          maxUsers: input.maxUsers,
+          maxProducts: input.maxProducts,
         },
       });
     });

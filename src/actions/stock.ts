@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { auth } from "../../auth";
 import { pusherServer } from "@/lib/pusher-server";
-import { Product, Prisma } from "@prisma/client";
+import { Product, ProductStockMode, Prisma, type PrismaClient } from "@prisma/client";
 import { PAGINATION } from "@/lib/pagination";
 import { parseExcelIva } from "@/utils/iva-parser";
 import { roundToNearest10 } from "@/utils/round-to-nearest-10";
@@ -12,6 +12,8 @@ import {
   supplierExcelColumnMappingSchema,
   type SupplierExcelColumnMapping,
 } from "@/lib/supplier-excel-column-mapping";
+import { resolveBranchScope } from "@/lib/server/branch-context";
+import { lockBusinessBranchOperations } from "@/lib/server/branch-operation-lock";
 
 
 // Supplier Actions
@@ -132,7 +134,7 @@ export const createProduct = async (data: Product) => {
   if (!session?.user?.businessId) return { error: "No autorizado" };
 
   try {
-    let finalCode = data.code ? data.code.replace(/"/g, "-") : "";
+    const finalCode = data.code ? data.code.replace(/"/g, "-") : "";
     const finalCodebar = data.codebar ? data.codebar.replace(/"/g, "-") : data.codebar;
 
     const product = await db.product.create({
@@ -408,6 +410,26 @@ export const processBulkProductBatch = async (
     const businessId = session.user.businessId;
     let createdCount = 0;
     let updatedCount = 0;
+
+    if (!metadataOnly && (updateExisting || updateOnly)) {
+      const requestedCodes = productsData
+        .filter((item) => item.amount !== undefined && item.amount !== null)
+        .map((item) => item.code.toString());
+      if (requestedCodes.length > 0) {
+        const branchStockProducts = await db.product.findMany({
+          where: {
+            businessId,
+            stockMode: ProductStockMode.BY_BRANCH,
+            code: { in: requestedCodes },
+            ...(supplierId ? { supplierId } : {}),
+          },
+          select: { code: true },
+        });
+        if (branchStockProducts.length > 0) {
+          return { error: "La importación no puede cambiar cantidades de productos con stock por sucursal. Usa el editor de stock de cada producto." };
+        }
+      }
+    }
 
     // 1. Gather all unique names for Brands, Categories, and Subcategories
     const brandNames = Array.from(new Set(productsData.map(p => p.brandName?.trim()).filter(Boolean))) as string[];
@@ -782,8 +804,20 @@ export const updateProduct = async (id: string, data: UpdateProductInput) => {
   if (!session?.user?.businessId) return { error: "No authorized" };
 
   try {
-    let finalCode = data.code ? data.code.replace(/"/g, "-") : data.code;
+    const finalCode = data.code ? data.code.replace(/"/g, "-") : data.code;
     const finalCodebar = data.codebar ? data.codebar.replace(/"/g, "-") : data.codebar;
+
+    const existingProduct = await db.product.findFirst({
+      where: { id, businessId: session.user.businessId },
+      select: { stockMode: true, amount: true },
+    });
+    if (!existingProduct) return { error: "Producto no encontrado o no autorizado" };
+    const requestedAmount = data.amount === undefined ? undefined : parseFloat(data.amount.toString());
+    if (existingProduct.stockMode === ProductStockMode.BY_BRANCH
+      && requestedAmount !== undefined
+      && Math.abs(requestedAmount - existingProduct.amount) > 0.0001) {
+      return { error: "Ajusta el stock de este producto desde el editor de sucursales." };
+    }
 
     if (data.imagesToDelete && data.imagesToDelete.length > 0) {
       await db.productImage.deleteMany({
@@ -792,7 +826,7 @@ export const updateProduct = async (id: string, data: UpdateProductInput) => {
     }
 
     const product = await db.product.update({
-      where: { id },
+      where: { id, businessId: session.user.businessId },
       data: {
         code: finalCode,
         codebar: data.codebar !== undefined ? (finalCodebar || null) : undefined,
@@ -803,7 +837,7 @@ export const updateProduct = async (id: string, data: UpdateProductInput) => {
         price: data.price !== undefined ? parseFloat(data.price.toString()) : undefined,
         salePrice: data.price !== undefined && data.gain !== undefined ? parseFloat(data.price.toString()) * (1 + parseFloat(data.gain.toString()) * 0.01) : undefined,
         gain: data.gain !== undefined ? parseFloat(data.gain.toString()) : undefined,
-        amount: data.amount !== undefined ? parseFloat(data.amount.toString()) : undefined,
+        amount: existingProduct.stockMode === ProductStockMode.BY_BRANCH ? undefined : requestedAmount,
         unit: data.unit,
         image: typeof data.image === "string" ? data.image : data.image === null ? null : undefined,
         imageName: typeof data.imageName === "string" ? data.imageName : data.imageName === null ? null : undefined,
@@ -839,6 +873,9 @@ export const updateStockAmount = async (productId: string, discountValue: number
   try {
     const product = await db.product.findUnique({ where: { id: productId } });
     if (!product) throw new Error("Producto no encontrado");
+    if (product.stockMode === ProductStockMode.BY_BRANCH) {
+      throw new Error("Ajusta el stock de este producto desde el editor de sucursales.");
+    }
 
     const newAmount = product.amount - discountValue;
     if (newAmount < 0) throw new Error("Stock insuficiente");
@@ -913,7 +950,7 @@ export const getProductsPaginated = async (params: {
   exactCode?: boolean;
 }) => {
   const session = await auth();
-  if (!session?.user?.businessId)
+  if (!session?.user?.businessId || !session.user.id)
     return { products: [], total: 0, page: 1, pageSize: 25, totalPages: 0 };
 
   const page = Math.max(1, params.page || 1);
@@ -921,15 +958,29 @@ export const getProductsPaginated = async (params: {
   const skip = (page - 1) * pageSize;
 
   const businessId = session.user.businessId;
+  const branchScope = await resolveBranchScope({
+    userId: session.user.id,
+    businessId,
+    role: session.user.role,
+  });
+  if (branchScope.scope === "unassigned") {
+    return { products: [], total: 0, page, pageSize, totalPages: 0 };
+  }
+  const branchId = branchScope.scope === "branch" ? branchScope.branchId : null;
+  const projectProducts = async <T extends { id: string; salePrice: number; amount: number; stockMode: ProductStockMode }>(
+    products: T[],
+  ) => applyBranchSalePrices(products, businessId, branchId);
 
   // Exact code match bypasses ranked search
   if (params.search && params.exactCode) {
-    return getProductsExactCode(params.search, businessId, page, pageSize, skip, params);
+    const result = await getProductsExactCode(params.search, businessId, page, pageSize, skip, params);
+    return { ...result, products: await projectProducts(result.products) };
   }
 
   // pg_trgm ranked search for queries >= 3 chars
   if (params.search && params.search.trim().length >= 3) {
-    return getProductsPaginatedWithRanking(params.search, businessId, page, pageSize, skip, params);
+    const result = await getProductsPaginatedWithRanking(params.search, businessId, page, pageSize, skip, params);
+    return { ...result, products: await projectProducts(result.products) };
   }
 
   // Fallback to ILIKE for short queries or no search
@@ -959,9 +1010,10 @@ export const getProductsPaginated = async (params: {
     const sortedProducts = params.codeOnly && params.search
       ? sortByExactCode(products, params.search)
       : products;
+    const projectedProducts = await projectProducts(sortedProducts);
 
     return {
-      products: sortedProducts,
+      products: projectedProducts,
       total,
       page,
       pageSize,
@@ -1422,6 +1474,98 @@ export const getProductsBySearch = async (query: string, supplierId?: string) =>
   }
 };
 
+const getPosBranchId = async (): Promise<{ businessId: string; branchId: string | null; blocked: boolean } | null> => {
+  const session = await auth();
+  const businessId = session?.user?.businessId;
+  const userId = session?.user?.id;
+  if (!businessId || !userId) return null;
+
+  const scope = await resolveBranchScope({
+    userId,
+    businessId,
+    role: session.user.role,
+  });
+  if (!scope.featureEnabled) return { businessId, branchId: null, blocked: false };
+  if (scope.scope !== "branch") return { businessId, branchId: null, blocked: true };
+  return { businessId, branchId: scope.branchId, blocked: false };
+};
+
+const applyBranchSalePrices = async <T extends { id: string; salePrice: number; amount: number; stockMode: ProductStockMode }>(
+  products: T[],
+  businessId: string,
+  branchId: string | null,
+): Promise<T[]> => {
+  if (!branchId || products.length === 0) return products;
+
+  const productIds = products.map((product) => product.id);
+  const [overrides, branchStocks] = await Promise.all([
+    db.branchProductPrice.findMany({
+      where: {
+        branchId,
+        productId: { in: productIds },
+        product: { businessId },
+      },
+      select: { productId: true, salePrice: true },
+    }),
+    db.branchProductStock.findMany({
+      where: {
+        branchId,
+        productId: { in: productIds },
+        product: { businessId },
+      },
+      select: { productId: true, quantity: true },
+    }),
+  ]);
+  const prices = new Map(overrides.map((override) => [override.productId, override.salePrice]));
+  const stocks = new Map(branchStocks.map((stock) => [stock.productId, stock.quantity]));
+  return products.map((product) => ({
+    ...product,
+    salePrice: prices.get(product.id) ?? product.salePrice,
+    ...(product.stockMode === ProductStockMode.BY_BRANCH ? { amount: stocks.get(product.id) ?? 0 } : {}),
+  }));
+};
+
+/** POS-only search: branch context is enforced on the server and only changes the effective display price. */
+export const getPosProductsBySearch = async (query: string, supplierId?: string) => {
+  try {
+    const context = await getPosBranchId();
+    if (!context || context.blocked) return [];
+    const products = await getProductsBySearch(query, supplierId);
+    return applyBranchSalePrices(products, context.businessId, context.branchId);
+  } catch (error) {
+    console.error("Error searching POS products:", error);
+    return [];
+  }
+};
+
+/** POS-only barcode lookup: uses the same branch price rule as text search. */
+export const getPosProductByCode = async (code: string, supplierId?: string) => {
+  try {
+    const context = await getPosBranchId();
+    if (!context || context.blocked) return null;
+    const product = await getProductByCode(code, supplierId);
+    if (!product) return null;
+    const [pricedProduct] = await applyBranchSalePrices([product], context.businessId, context.branchId);
+    return pricedProduct ?? null;
+  } catch (error) {
+    console.error("Error fetching POS product by code:", error);
+    return null;
+  }
+};
+
+/** POS-only duplicate barcode lookup: keep supplier choices within the current branch context. */
+export const getPosProductsByCode = async (code: string) => {
+  try {
+    const context = await getPosBranchId();
+    if (!context || context.blocked) return [];
+    const products = await getProductsByCode(code);
+    return applyBranchSalePrices(products, context.businessId, context.branchId);
+  } catch (error) {
+    console.error("Error fetching POS products by code:", error);
+    return [];
+  }
+};
+
 export const getSuppliersForFilter = async () => {
   const session = await auth();
   if (!session?.user?.businessId) return [];
@@ -1650,10 +1794,65 @@ export const bulkUpdateAmounts = async (
         break;
     }
 
-    await db.product.updateMany({
-      where: { id: { in: productIds }, businessId: session.user.businessId },
-      data: { amount: amountData, last_update: new Date() },
+    const featureModel = (db as unknown as {
+      businessFeatures?: Pick<PrismaClient["businessFeatures"], "findUnique">;
+    }).businessFeatures;
+    const feature = await featureModel?.findUnique({
+      where: { businessId: session.user.businessId },
+      select: { hasBranches: true },
     });
+
+    if (feature?.hasBranches === true) {
+      if (session.user.role !== "ADMIN") {
+        return { success: false, error: "Solo ADMIN puede ajustar stock con sucursales habilitadas." };
+      }
+      const result = await db.$transaction(async (tx) => {
+        await lockBusinessBranchOperations(tx, session.user.businessId!);
+        const freshFeatures = await tx.businessFeatures.findUnique({
+          where: { businessId: session.user.businessId! },
+          select: { hasBranches: true },
+        });
+        if (freshFeatures?.hasBranches !== true) {
+          return { error: "La configuración de sucursales cambió. Actualiza la página." };
+        }
+        const branchStockProductCount = await tx.product.count({
+          where: {
+            id: { in: productIds },
+            businessId: session.user.businessId!,
+            stockMode: ProductStockMode.BY_BRANCH,
+          },
+        });
+        if (branchStockProductCount > 0) {
+          return { error: "Los productos con stock por sucursal deben ajustarse desde el editor de sucursales." };
+        }
+        await tx.product.updateMany({
+          where: {
+            id: { in: productIds },
+            businessId: session.user.businessId!,
+            stockMode: ProductStockMode.SHARED,
+          },
+          data: { amount: amountData, last_update: new Date() },
+        });
+        return { success: true as const };
+      });
+      if ("error" in result) return { success: false, error: result.error };
+    } else {
+      const uniqueProductIds = [...new Set(productIds)];
+      const result = await db.product.updateMany({
+        where: {
+          id: { in: uniqueProductIds },
+          businessId: session.user.businessId,
+          stockMode: ProductStockMode.SHARED,
+        },
+        data: { amount: amountData, last_update: new Date() },
+      });
+      if (result.count !== uniqueProductIds.length) {
+        return {
+          success: false,
+          error: "Uno o más productos usan stock por sucursal o no pertenecen a este negocio.",
+        };
+      }
+    }
 
     revalidatePath("/stock");
     return { success: true };

@@ -40,13 +40,23 @@ interface CashboxType {
   total: number;
   businessId: string;
   updatedAt: Date;
+  branchId: string | null;
+  branch: { id: string; name: string } | null;
 }
 
 interface CashboxesManagerProps {
   cashboxes: CashboxType[];
+  branchesEnabled: boolean;
+  selectedBranchId: string | null;
+  selectedBranchName: string | null;
 }
 
-export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
+export const CashboxesManager = ({
+  cashboxes,
+  branchesEnabled,
+  selectedBranchId,
+  selectedBranchName,
+}: CashboxesManagerProps) => {
   const router = useRouter();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCashbox, setEditingCashbox] = useState<CashboxType | null>(null);
@@ -56,6 +66,10 @@ export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [cashboxToDelete, setCashboxToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const canManageCashboxes = !branchesEnabled || selectedBranchId !== null;
+  const visibleCashboxes = branchesEnabled && selectedBranchId
+    ? cashboxes.filter((cashbox) => cashbox.branchId === selectedBranchId)
+    : cashboxes;
 
   const handleCreate = () => {
     setEditingCashbox(null);
@@ -131,31 +145,43 @@ export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
   return (
     <div className="w-full space-y-4">
       <div className="flex justify-between items-center w-full">
-        <h2 className="text-2xl font-bold tracking-tight">Administración de Cajas</h2>
-        <Button onClick={handleCreate}>
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Administración de Cajas</h2>
+          {branchesEnabled && selectedBranchName && (
+            <p className="mt-1 text-sm text-muted-foreground">Sucursal: {selectedBranchName}</p>
+          )}
+        </div>
+        <Button onClick={handleCreate} disabled={!canManageCashboxes}>
           <Plus className="mr-2 h-4 w-4" />
           Nueva Caja
         </Button>
       </div>
+
+      {branchesEnabled && !selectedBranchId && (
+        <p role="status" className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
+          Selecciona una sucursal en el encabezado para crear, editar o eliminar cajas.
+        </p>
+      )}
 
       <div className="rounded-md border bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow className="bg-slate-50 dark:bg-gray-800/50">
               <TableHead>Nombre</TableHead>
+              {branchesEnabled && <TableHead>Sucursal</TableHead>}
               <TableHead>Saldo Actual</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {cashboxes.length === 0 ? (
+            {visibleCashboxes.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={branchesEnabled ? 4 : 3} className="h-24 text-center text-muted-foreground">
                   No hay cajas registradas.
                 </TableCell>
               </TableRow>
             ) : (
-              cashboxes.map((cashbox) => (
+              visibleCashboxes.map((cashbox) => (
                 <TableRow 
                   key={cashbox.id} 
                   className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 cursor-pointer"
@@ -167,6 +193,9 @@ export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
                       {cashbox.name}
                     </div>
                   </TableCell>
+                  {branchesEnabled && (
+                    <TableCell>{cashbox.branch?.name ?? "Sin sucursal"}</TableCell>
+                  )}
                   <TableCell>
                     <Badge variant={cashbox.total >= 0 ? "default" : "destructive"} className={cashbox.total >= 0 ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 hover:bg-green-100" : ""}>
                       {formatCurrency(cashbox.total)}
@@ -187,6 +216,7 @@ export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
                       size="icon"
                       onClick={() => handleEdit(cashbox)}
                       className="h-8 w-8 text-slate-500 hover:text-blue-600"
+                      disabled={!canManageCashboxes}
                     >
                       <Edit2 className="h-4 w-4" />
                     </Button>
@@ -195,6 +225,7 @@ export const CashboxesManager = ({ cashboxes }: CashboxesManagerProps) => {
                       size="icon"
                       onClick={() => confirmDelete(cashbox.id)}
                       className="h-8 w-8 text-slate-500 hover:text-red-600"
+                      disabled={!canManageCashboxes}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

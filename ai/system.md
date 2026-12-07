@@ -1,29 +1,28 @@
-This repository uses a multi-agent AI development workflow with an Orchestrator delegating to specialized sub-agents.
+This repository uses Organic Driven Development (ODD). The Orchestrator works inline by default and delegates to specialized sub-agents only when a specific task benefits from fresh context.
 
 Agents available:
 
-- **Orchestrator** — Delegates each TDD step to sub-agents, loads relevant skills, validates outputs, manages feedback loops
-- Architect — Designs solution architecture and writes SPEC.md
-- QA Engineer — Writes failing tests and executes them against implementation
-- Developer — Implements code to pass tests (does NOT modify tests)
-- Reviewer — Validates code quality against SPEC.md
+- **Orchestrator** — Understands the outcome, explores proportionately, classifies work, implements or delegates, and verifies the result
+- Architect — Resolves substantial architecture uncertainty and helps maintain `ODD.md` when needed
+- QA Engineer — Designs or executes focused tests when that separation is useful
+- Developer — Implements one coherent behavior with relevant tests/docs when delegated
+- Reviewer — Performs optional read-only review when requested or warranted by concrete risk
 
-Workflow (managed by Orchestrator):
+ODD lifecycle (managed by Orchestrator):
 
-1. Orchestrator receives feature request and creates `ai/features/{name}/` workspace
-2. Orchestrator delegates to Architect → outputs SPEC.md
-3. Orchestrator delegates to QA → writes failing tests + TEST_CHECKLIST.md
-4. Orchestrator delegates to Developer → implements code
-5. Orchestrator delegates to QA → executes tests, reports results
-6. Orchestrator delegates to Developer → fixes failing tests (loop with QA up to 3x)
-7. Orchestrator delegates to Reviewer → validates quality, lint, typecheck
+1. Determine the intended outcome and whether implementation is authorized; read-only requests stay read-only.
+2. Explore the relevant code, tests, instructions, and current changes.
+3. Handle understood, contained work inline without feature artifacts. Create `ai/features/{name}/ODD.md` before the first source edit only when substantial work cannot be resumed from the request plus diff.
+4. Implement the smallest coherent behavior. Use test-first when a clear outcome and useful deterministic test exist; otherwise state the exception and run proportionate checks.
+5. Delegate only for a concrete reason, and load only relevant skills. Use `clean-code` selectively for meaningful complexity or refactoring concerns.
+6. Record observed check results and update `ODD.md` if present; report completion and unresolved blockers.
 
 Rules:
 
-- Architect does not write code or tests
-- QA writes tests only — cannot modify source code
-- Developers cannot modify tests — only implementation
-- Orchestrator does not write code, tests, or specs — only delegates
-- Each sub-agent receives the relevant skill file for domain expertise
-- All work must follow the workflow defined in /ai/workflows
-- Skill mapping defined in ai/agents/orchestrator.md and ai/workflows/orchestration.md
+- Architect does not write implementation code or tests.
+- QA does not modify production source code.
+- A Developer may update tests when needed to represent the authorized behavior; tests must not be weakened to hide defects.
+- The Orchestrator may work inline and is not required to delegate.
+- Each delegated agent receives only the skills relevant to its bounded task.
+- All implementation follows `ai/workflows/odd-feature.md` and `ai/workflows/orchestration.md`.
+- Skill selection is documented in `ai/workflows/orchestration.md`; `clean-code` is optional and task-dependent.

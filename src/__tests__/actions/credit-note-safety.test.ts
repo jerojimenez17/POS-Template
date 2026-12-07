@@ -9,6 +9,8 @@ const {
   createVoucherMock,
   preparedPayloadsMock,
   afipCallOrder,
+  applyProductStockChangesMock,
+  resolveBranchScopeMock,
   dbMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -18,6 +20,8 @@ const {
   createVoucherMock: vi.fn(),
   preparedPayloadsMock: new WeakMap<object, { billState: unknown; actor: unknown; lastVoucherNumber: number }>(),
   afipCallOrder: [] as string[],
+  applyProductStockChangesMock: vi.fn(),
+  resolveBranchScopeMock: vi.fn(),
   dbMock: {
     business: { findUnique: vi.fn() },
     order: { findFirst: vi.fn() },
@@ -28,6 +32,8 @@ const {
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
+vi.mock("@/lib/server/branch-context", () => ({ resolveBranchScope: resolveBranchScopeMock }));
+vi.mock("@/lib/server/stock-scope", () => ({ applyProductStockChanges: applyProductStockChangesMock }));
 vi.mock("@/lib/server/afip-voucher", () => ({
   prepareAfipVoucherForActor: prepareAfipVoucherMock,
   issuePreparedAfipVoucher: issuePreparedAfipVoucherMock,
@@ -103,6 +109,7 @@ const committedEffects = {
 const transactionClients: Array<ReturnType<typeof transactionClient>> = [];
 let failCashMovementInNextTransaction = false;
 let persistedPointOfSaleConfiguration = [9, 12];
+let activeSessionBranchId: string | null = null;
 
 function transactionClient() {
   const transactionRecord = { ...pendingRecord };
@@ -152,7 +159,12 @@ function transactionClient() {
     saleReturnItem: { createMany: vi.fn(async () => { stagedEffects.returnItems += 1; return { count: 1 }; }) },
     product: { update: vi.fn(async () => { stagedEffects.productUpdates += 1; return {}; }) },
     stockMovement: { createMany: vi.fn(async () => { stagedEffects.stockMovements += 1; return { count: 1 }; }) },
-    cashboxSession: { findFirst: vi.fn().mockResolvedValue({ id: "session-1", cashboxId: "cashbox-1" }) },
+    cashboxSession: { findFirst: vi.fn().mockResolvedValue({
+      id: "session-1",
+      cashboxId: "cashbox-1",
+      branchId: activeSessionBranchId,
+      cashbox: { branchId: activeSessionBranchId },
+    }) },
     cashBox: { update: vi.fn(async () => { stagedEffects.cashboxUpdates += 1; return {}; }) },
     cashMovement: { create: vi.fn(async () => {
       if (failCashMovementInNextTransaction) {
@@ -180,6 +192,8 @@ function setActor(role: string) {
 
 function configureEligibleOrder() {
   persistedPointOfSaleConfiguration = [9, 12];
+  activeSessionBranchId = null;
+  delete (saleOrder as typeof saleOrder & { branchId?: string }).branchId;
   saleOrder.returns = [];
   failCashMovementInNextTransaction = false;
   transactionClients.length = 0;
@@ -258,6 +272,13 @@ describe("createCreditNoteAction authorization and recovery", () => {
     vi.clearAllMocks();
     configureEligibleOrder();
     setActor("ADMIN");
+    resolveBranchScopeMock.mockResolvedValue({
+      featureEnabled: false,
+      scope: "legacy",
+      branchId: null,
+      branchName: null,
+    });
+    applyProductStockChangesMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -283,11 +304,68 @@ describe("createCreditNoteAction authorization and recovery", () => {
 
     expect(dbMock.cashboxSession.findFirst).toHaveBeenCalledWith({
       where: { businessId: "business-1", userId: "user-1", status: "OPEN" },
+      select: { id: true, cashboxId: true, branchId: true, cashbox: { select: { branchId: true } } },
     });
     expect(dbMock.saleReturn.create).not.toHaveBeenCalled();
     expect(prepareAfipVoucherMock).not.toHaveBeenCalled();
     expect(issuePreparedAfipVoucherMock).not.toHaveBeenCalled();
     expect(result).toMatchObject({ success: false, code: "NOT_ELIGIBLE" });
+  });
+
+  it("rejects a branch-scoped credit note when the selected branch differs from the original sale", async () => {
+    resolveBranchScopeMock.mockResolvedValue({
+      featureEnabled: true,
+      scope: "branch",
+      branchId: "branch-b",
+      branchName: "Sucursal B",
+    });
+    Object.assign(saleOrder, { branchId: "branch-a" });
+    activeSessionBranchId = "branch-a";
+
+    const result = await createCreditNoteAction(request);
+
+    expect(result).toMatchObject({ success: false, code: "NOT_ELIGIBLE" });
+    expect(dbMock.cashboxSession.findFirst).not.toHaveBeenCalled();
+    expect(prepareAfipVoucherMock).not.toHaveBeenCalled();
+    expect(issuePreparedAfipVoucherMock).not.toHaveBeenCalled();
+    expect(applyProductStockChangesMock).not.toHaveBeenCalled();
+  });
+
+  it("finalizes branch-scoped credit notes by restoring stock and attributing movements to the sale branch", async () => {
+    resolveBranchScopeMock.mockResolvedValue({
+      featureEnabled: true,
+      scope: "branch",
+      branchId: "branch-a",
+      branchName: "Sucursal A",
+    });
+    Object.assign(saleOrder, { branchId: "branch-a" });
+    activeSessionBranchId = "branch-a";
+    Object.assign(pendingRecord, {
+      status: "PENDING",
+      creditNoteCAE: "98765432101234",
+      creditNoteNumber: 77,
+      creditNotePointOfSale: 9,
+    });
+    saleOrder.returns = [pendingRecord];
+    dbMock.cashboxSession.findFirst.mockResolvedValue({
+      id: "session-1",
+      cashboxId: "cashbox-1",
+      branchId: "branch-a",
+      cashbox: { branchId: "branch-a" },
+    });
+
+    const result = await createCreditNoteAction(request);
+
+    expect(result).toMatchObject({ success: true });
+    expect(applyProductStockChangesMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      "business-1",
+      [{ productId: "product-1", change: 1, branchId: "branch-a" }],
+      false,
+    );
+    expect(transactionClients[0]?.stockMovement.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ productId: "product-1", branchId: "branch-a", quantity: 1 })],
+    });
   });
 
   it("rejects when persisted business AFIP billing is disabled before reserving or creating a voucher", async () => {
