@@ -15,7 +15,7 @@ vi.mock("@/components/Modal", () => ({ default: () => null }));
 vi.mock("lucide-react", () => ({ Eye: () => <span /> }));
 
 describe("SaleAccordion dark theme visual contract", () => {
-  it("provides dark surface, hover/focus states, and contrasting Facturar control", () => {
+  it("keeps row text, hover, and the Facturar control legible in dark mode", () => {
     render(
       <SaleAccordion
         session={null}
@@ -28,11 +28,13 @@ describe("SaleAccordion dark theme visual contract", () => {
       />,
     );
 
-    const row = screen.getByText("Efectivo").closest("div")?.parentElement?.parentElement;
+    const row = screen.getByText("Efectivo").closest("tr");
     const invoiceButton = screen.getByRole("button", { name: "Facturar" });
 
-    expect(row).toHaveClass("bg-white", "dark:bg-gray-800", "hover:bg-gray-50", "dark:hover:bg-gray-700");
-    expect(row).toHaveClass("border-gray-100", "dark:border-gray-700");
-    expect(invoiceButton).toHaveClass("dark:bg-blue-900/30", "dark:text-blue-300", "focus-visible:ring-2");
+    expect(row).toHaveClass("border-slate-200", "dark:border-slate-700");
+    expect(row).toHaveClass("dark:text-slate-200");
+    expect(row).toHaveClass("md:hover:bg-slate-50", "dark:md:hover:bg-slate-800/60");
+    expect(invoiceButton).toHaveClass("dark:bg-blue-300", "dark:text-slate-950");
+    expect(invoiceButton).toHaveClass("focus-visible:outline", "focus-visible:outline-2");
   });
 });

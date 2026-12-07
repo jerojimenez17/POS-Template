@@ -155,9 +155,9 @@ const BillingModal = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-106.25 bg-white text-black">
+      <DialogContent className="border border-slate-200 bg-white text-slate-950 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
         <DialogHeader>
-          <DialogTitle className="text-pink-400">Facturar Venta</DialogTitle>
+          <DialogTitle className="text-blue-800 dark:text-blue-300">Facturar Venta</DialogTitle>
           <DialogDescription>
              Genere una {effectiveBillType} para esta venta existente.
           </DialogDescription>
@@ -243,7 +243,7 @@ const BillingModal = ({
 
           {/* Totales */}
           <div className="flex justify-end pt-4">
-            <div className="text-lg font-bold text-pink-400">
+            <div className="text-lg font-bold text-blue-800 dark:text-blue-300">
               Total: $
               {totalToDisplay.toLocaleString("es-AR", {
                 minimumFractionDigits: 2,
@@ -262,7 +262,7 @@ const BillingModal = ({
           <Button
             onClick={handleBilling}
             disabled={loading}
-            className="bg-pink-400 hover:bg-pink-500 text-white"
+            className="bg-blue-700 text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 dark:bg-blue-300 dark:text-slate-950 dark:hover:bg-blue-200 dark:focus-visible:outline-blue-300"
           >
             {loading ? "Facturando..." : "Facturar"}
           </Button>

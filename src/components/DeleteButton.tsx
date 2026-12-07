@@ -4,16 +4,30 @@ interface props {
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   id?: string;
   disable: boolean;
+  ariaLabel?: string;
+  label?: string;
+  labelClassName?: string;
+  className?: string;
 }
-const DeleteButton = ({ onClick, id, disable }: props) => {
+const DeleteButton = ({
+  onClick,
+  id,
+  disable,
+  ariaLabel,
+  label,
+  labelClassName,
+  className,
+}: props) => {
   return (
     <button
-      className="cursor-pointer my-auto rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+      className={`${className ?? "cursor-pointer my-auto rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"} disabled:cursor-not-allowed disabled:opacity-50`}
       id={id}
       onClick={onClick}
       disabled={disable}
+      aria-label={ariaLabel}
     >
       <svg
+        aria-hidden="true"
         className="hover:shadow-xl"
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 100 100"
@@ -45,6 +59,7 @@ const DeleteButton = ({ onClick, id, disable }: props) => {
           d="M59.5 45c-.276 0-.5-.224-.5-.5v-2c0-.276.224-.5.5-.5s.5.224.5.5v2C60 44.776 59.776 45 59.5 45zM38 76c-1.654 0-3-1.346-3-3V38c0-1.654 1.346-3 3-3s3 1.346 3 3v35C41 74.654 39.654 76 38 76zM38 36c-1.103 0-2 .897-2 2v35c0 1.103.897 2 2 2s2-.897 2-2V38C40 36.897 39.103 36 38 36z"
         />
       </svg>
+      {label && <span className={labelClassName}>{label}</span>}
     </button>
   );
 };

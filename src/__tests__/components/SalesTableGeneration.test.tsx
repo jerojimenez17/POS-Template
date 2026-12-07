@@ -146,7 +146,7 @@ describe("SalesTable request generations", () => {
 
     expect(screen.queryByText("stale-page-sale")).not.toBeInTheDocument();
     expect(screen.getAllByText("pusher-sale").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Total: \$25,00/)).toBeInTheDocument();
+    expect(screen.getByText("Total cargado").parentElement).toHaveTextContent("$25,00");
     fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
     expect(getSalesMock).toHaveBeenNthCalledWith(3, expect.objectContaining({ cursor: "pusher-cursor" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Cargar más" })).not.toBeInTheDocument());
@@ -174,14 +174,14 @@ describe("SalesTable request generations", () => {
     await waitFor(() => expect(getSalesMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText("filtered-sale")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
-    expect(screen.getByRole("button", { name: "Cargando..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cargando más ventas…" })).toBeDisabled();
 
     await act(async () => {
       firstGenerationPage.resolve({ sales: [saleRow("stale-sale", 50)], nextCursor: "stale-cursor" });
       await firstGenerationPage.promise;
     });
 
-    expect(screen.getByRole("button", { name: "Cargando..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cargando más ventas…" })).toBeDisabled();
     expect(screen.queryByText("stale-sale")).not.toBeInTheDocument();
 
     await act(async () => {
@@ -189,5 +189,57 @@ describe("SalesTable request generations", () => {
       await refreshedGenerationPage.promise;
     });
     expect(screen.getByText("filtered-next-page")).toBeInTheDocument();
+  });
+
+  it("clears filter-refresh loading when a Pusher refresh supersedes the request and ignores its stale completion", async () => {
+    const filterRefresh = deferred<{ sales: BillState[]; nextCursor: string | null }>();
+    const pusherRefresh = deferred<{ sales: BillState[]; nextCursor: string | null }>();
+    getSalesMock.mockReturnValueOnce(filterRefresh.promise).mockReturnValueOnce(pusherRefresh.promise);
+    const view = renderTable(filters());
+
+    view.rerender(
+      <FiltersContext.Provider value={{ filtersState: filters(true), seller: vi.fn() } as never}>
+        <SalesTable
+          sales={initialSales}
+          nextCursor="initial-cursor"
+          session={{ user: { businessId: "business-1" } } as Session}
+        />
+      </FiltersContext.Provider>,
+    );
+
+    await waitFor(() => expect(getSalesMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando resultados actualizados…");
+    expect(getSalesMock).toHaveBeenNthCalledWith(1, {
+      cursor: undefined,
+      filters: { documentTypes: ["FACTURA_C"], paymentMethods: [] },
+    });
+
+    const capturedPusherRefresh = pusherState.handlers["orders-update"];
+    expect(capturedPusherRefresh).toBeDefined();
+    let pusherRequest: Promise<void> | void | undefined;
+    act(() => {
+      pusherRequest = capturedPusherRefresh?.();
+    });
+    expect(getSalesMock).toHaveBeenNthCalledWith(2, {
+      cursor: undefined,
+      filters: { documentTypes: ["FACTURA_C"], paymentMethods: [] },
+    });
+
+    await act(async () => {
+      pusherRefresh.resolve({ sales: [saleRow("pusher-current-sale", 30)], nextCursor: null });
+      await pusherRequest;
+    });
+
+    expect(await screen.findByText("pusher-current-sale")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      filterRefresh.resolve({ sales: [saleRow("stale-filter-sale", 900)], nextCursor: null });
+      await filterRefresh.promise;
+    });
+
+    expect(screen.queryByText("stale-filter-sale")).not.toBeInTheDocument();
+    expect(screen.getByText("pusher-current-sale")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
