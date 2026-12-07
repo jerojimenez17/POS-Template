@@ -6,6 +6,7 @@ import { normalizeHistoricalDocumentType } from "@/lib/print/receipt-data";
 import { parseCAE } from "@/lib/cae";
 import { getRecoveredSalesBillType } from "@/services/sales-document-classification";
 import { CREDIT_NOTE_NON_ACTIONABLE_MESSAGE, getFiscalDiagnosticLogFields, normalizeAuthorizedFiscalSnapshot, normalizeSaleFiscalMetadata, type SaleFiscalContext, type SaleFiscalDiagnostic, type SaleFiscalRecovery } from "@/services/afip/credit-note";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 type OrderWithItems = Prisma.OrderGetPayload<{
   include: { items: true; client: true };
@@ -210,17 +211,27 @@ function logFiscalDiagnostic(
 export const getSaleByIdAction = async (id: string): Promise<BillState | null> => {
   const session = await auth();
   const businessId = session?.user?.businessId;
-  if (!businessId) return null;
+  const userId = session?.user?.id;
+  if (!businessId || !userId) return null;
 
   try {
-    const order = await db.order.findUnique({
-      where: { id, businessId },
-      include: {
-        items: true,
-        client: true,
-        returns: true,
-      },
+    const branchScope = await resolveBranchScope({
+      userId,
+      businessId,
+      role: session.user.role,
     });
+    if (branchScope.scope === "unassigned") return null;
+
+    const include = { items: true, client: true, returns: true } as const;
+    const order = branchScope.scope === "branch"
+      ? await db.order.findFirst({
+          where: { id, businessId, branchId: branchScope.branchId },
+          include,
+        })
+      : await db.order.findUnique({
+          where: { id, businessId },
+          include,
+        });
 
     if (!order) return null;
 

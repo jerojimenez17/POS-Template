@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ProductStockMode } from "@prisma/client";
 import { getProductByCode, createProduct, updateProduct, getProductsBySearch, getProductsFiltered, getProductsPaginated } from "@/actions/stock";
 
 vi.mock("@/lib/db", () => ({
@@ -170,6 +171,7 @@ describe("Product Codebar Feature Server Actions", () => {
       brandId: "brand-1",
       categoryId: "category-1",
       subCategoryId: "sub-1",
+      stockMode: ProductStockMode.SHARED,
       amount: 10,
       unit: "unidades",
       codebar: "11223344",

@@ -157,6 +157,7 @@ describe("sale stock updates for repeated variable-price catalog rows", () => {
       { id: "old-line-2", productId: "catalog-product-1", quantity: 4, price: 2000, subTotal: 8000, code: "SKU-1", description: "Variable product" },
     ];
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "business-1" }]),
       order: {
         findFirst: vi.fn().mockResolvedValue({
           id: "order-1",
@@ -221,6 +222,7 @@ describe("sale stock updates for repeated variable-price catalog rows", () => {
     const { db } = await import("@/lib/db");
     const orderUpdate = vi.fn().mockResolvedValue({ id: "order-1" });
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "business-1" }]),
       order: {
         findFirst: vi.fn().mockResolvedValue({
           id: "order-1",

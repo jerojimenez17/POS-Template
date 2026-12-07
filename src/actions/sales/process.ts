@@ -11,6 +11,8 @@ import { MovementType, Prisma } from "@prisma/client";
 import { OrderUpdateChanges } from "@/models/OrderUpdateChanges";
 import { OrderSnapshot } from "@/models/OrderSnapshot";
 import { processInBatches, bulkUpdateStock } from "@/lib/batch-utils";
+import { applyProductStockChanges } from "@/lib/server/stock-scope";
+import { lockBusinessBranchOperations } from "@/lib/server/branch-operation-lock";
 import { z } from "zod";
 import { consumeAuthorizedFiscalSnapshotGrant } from "@/lib/server/fiscal-snapshot-grant";
 import { consumeAuthorizedArcaQrGrant, getTenantIssuerCuit } from "@/lib/server/authorized-arca-qr-grant";
@@ -92,10 +94,50 @@ export const processSaleAction = async (billState: ProcessSaleInput) => {
     const discountAmount = billState.total * discountPercent * 0.01;
     const result = await db.$transaction(async (tx) => {
       const activeSession = await tx.cashboxSession.findFirst({
-        where: { userId: session.user!.id, status: "OPEN" },
+        where: { userId: session.user!.id, businessId, status: "OPEN" },
+        include: { cashbox: { select: { branchId: true } } },
       });
       if (!activeSession) {
         throw new Error("No hay una sesión de caja abierta.");
+      }
+
+      const transactionModels = tx as unknown as {
+        businessFeatures?: {
+          findUnique: (args: { where: { businessId: string }; select: { hasBranches: true; hasNegativeStock: true } }) => Promise<{ hasBranches: boolean; hasNegativeStock: boolean } | null>;
+        };
+      };
+      const branchFeatures = await transactionModels.businessFeatures?.findUnique({
+        where: { businessId },
+        select: { hasBranches: true, hasNegativeStock: true },
+      });
+      const hasBranches = branchFeatures?.hasBranches === true;
+      let operationBranchId: string | null = null;
+
+      if (hasBranches) {
+        const branchId = activeSession.branchId;
+        if (!branchId || activeSession.cashbox.branchId !== branchId) {
+          throw new Error("La sesión de caja no tiene una sucursal válida.");
+        }
+
+        const persistedActor = await tx.user.findFirst({
+          where: { id: session.user.id, businessId },
+          select: { role: true, branchId: true, selectedBranchId: true },
+        });
+        const authorizedBranchId = persistedActor?.role === "USER"
+          ? persistedActor.branchId
+          : persistedActor?.role === "ADMIN"
+            ? persistedActor.selectedBranchId
+            : null;
+        if (!persistedActor || authorizedBranchId !== branchId) {
+          throw new Error("La sucursal de la sesión ya no coincide con la asignación del usuario.");
+        }
+
+        const branch = await tx.branch.findFirst({
+          where: { id: branchId, businessId, isActive: true },
+          select: { id: true },
+        });
+        if (!branch) throw new Error("La sucursal de la sesión está inactiva o no pertenece a este negocio.");
+        operationBranchId = branch.id;
       }
 
       let fiscalSnapshot;
@@ -174,6 +216,9 @@ export const processSaleAction = async (billState: ProcessSaleInput) => {
           discountPercentage: discountPercent,
           discountAmount: discountAmount,
           businessId: businessId,
+          ...(hasBranches && operationBranchId
+            ? { branchId: operationBranchId, sellerId: session.user!.id }
+            : {}),
           clientId: billState.clientId,
           clientIvaCondition: billState.clientIvaCondition?.trim() || billState.IVACondition?.trim() || undefined,
           clientDocumentNumber,
@@ -223,6 +268,7 @@ export const processSaleAction = async (billState: ProcessSaleInput) => {
         orderId: string;
         businessId: string;
         reason: string;
+        branchId?: string;
       }[] = [];
       for (const item of billState.products) {
         stockMovements.push({
@@ -232,12 +278,27 @@ export const processSaleAction = async (billState: ProcessSaleInput) => {
           orderId: order.id,
           businessId: businessId,
           reason: `Venta #${order.id}`,
+          ...(operationBranchId ? { branchId: operationBranchId } : {}),
         });
       }
 
-      await bulkUpdateStock(tx, aggregateStockChanges(
-        billState.products.map((p) => ({ id: p.id, change: -p.amount })),
-      ));
+      const stockChanges = billState.products.map((product) => ({
+        productId: product.id,
+        change: -product.amount,
+        ...(operationBranchId ? { branchId: operationBranchId } : {}),
+      }));
+      if (hasBranches) {
+        await applyProductStockChanges(
+          tx,
+          businessId,
+          stockChanges,
+          branchFeatures?.hasNegativeStock === true,
+        );
+      } else {
+        await bulkUpdateStock(tx, aggregateStockChanges(
+          billState.products.map((product) => ({ id: product.id, change: -product.amount })),
+        ));
+      }
       await tx.stockMovement.createMany({ data: stockMovements });
 
       let cashToIncrement = 0;
@@ -455,9 +516,38 @@ export const processReturnAction = async (data: unknown) => {
 
       const activeSession = await tx.cashboxSession.findFirst({
         where: { userId, businessId, status: "OPEN" },
+        include: { cashbox: { select: { branchId: true } } },
       });
       if (!activeSession) {
         throw new Error("No hay una sesión de caja abierta.");
+      }
+
+      const transactionModels = tx as unknown as {
+        businessFeatures?: {
+          findUnique: (args: { where: { businessId: string }; select: { hasBranches: true; hasNegativeStock: true } }) => Promise<{ hasBranches: boolean; hasNegativeStock: boolean } | null>;
+        };
+      };
+      const branchFeatures = await transactionModels.businessFeatures?.findUnique({
+        where: { businessId },
+        select: { hasBranches: true, hasNegativeStock: true },
+      });
+      const hasBranches = branchFeatures?.hasBranches === true;
+      if (hasBranches && order.branchId) {
+        if (activeSession.branchId !== order.branchId || activeSession.cashbox.branchId !== order.branchId) {
+          throw new Error("La devolución debe procesarse en la sucursal de la venta original.");
+        }
+        const persistedActor = await tx.user.findFirst({
+          where: { id: userId, businessId },
+          select: { role: true, branchId: true, selectedBranchId: true },
+        });
+        const authorizedBranchId = persistedActor?.role === "USER"
+          ? persistedActor.branchId
+          : persistedActor?.role === "ADMIN"
+            ? persistedActor.selectedBranchId
+            : null;
+        if (authorizedBranchId !== order.branchId) {
+          throw new Error("No tienes acceso a la sucursal de la venta original.");
+        }
       }
 
       const returnRecord = await tx.saleReturn.create({
@@ -475,7 +565,7 @@ export const processReturnAction = async (data: unknown) => {
       // Antes: 3 ops × N productos = 3N queries
       // Ahora: 1 bulk UPDATE + 2× createMany = 3 queries total
       {
-        const stockMovements: { type: MovementType; quantity: number; productId: string; businessId: string; reason: string }[] = [];
+        const stockMovements: { type: MovementType; quantity: number; productId: string; businessId: string; reason: string; branchId?: string }[] = [];
         const returnItems: { returnId: string; orderItemId: string; productId: string; quantity: number; refundAmount: number }[] = [];
 
         for (const item of returnData.items) {
@@ -488,6 +578,7 @@ export const processReturnAction = async (data: unknown) => {
             productId: item.productId,
             businessId,
             reason: `Devolución #${returnRecord.id} (Ref: Venta #${returnData.orderId})`,
+            ...(order.branchId ? { branchId: order.branchId } : {}),
           });
           returnItems.push({
             returnId: returnRecord.id,
@@ -498,7 +589,20 @@ export const processReturnAction = async (data: unknown) => {
           });
         }
 
-        await bulkUpdateStock(tx, returnData.items.map(i => ({ id: i.productId, change: i.quantity })));
+        if (hasBranches) {
+          await applyProductStockChanges(
+            tx,
+            businessId,
+            returnData.items.map((item) => ({
+              productId: item.productId,
+              change: item.quantity,
+              ...(order.branchId ? { branchId: order.branchId } : {}),
+            })),
+            branchFeatures?.hasNegativeStock === true,
+          );
+        } else {
+          await bulkUpdateStock(tx, returnData.items.map((item) => ({ id: item.productId, change: item.quantity })));
+        }
         await tx.stockMovement.createMany({ data: stockMovements });
         await tx.saleReturnItem.createMany({ data: returnItems });
       }
@@ -556,12 +660,39 @@ export const updateOrderAction = async (
     if (userRole !== "ADMIN")
       return { error: "Solo los administradores pueden editar ventas" };
     const result = await db.$transaction(async (tx) => {
+      await lockBusinessBranchOperations(tx, businessId);
       const existingOrder = await tx.order.findFirst({
         where: { id: orderId, businessId },
         include: { items: { orderBy: [{ addedAt: "asc" }, { id: "asc" }] } },
       });
 
       if (!existingOrder) throw new Error("Orden no encontrada");
+
+      const transactionModels = tx as unknown as {
+        businessFeatures?: {
+          findUnique: (args: { where: { businessId: string }; select: { hasBranches: true } }) => Promise<{ hasBranches: boolean } | null>;
+        };
+      };
+      const branchFeatures = await transactionModels.businessFeatures?.findUnique({
+        where: { businessId },
+        select: { hasBranches: true },
+      });
+      const hasBranches = branchFeatures?.hasBranches === true;
+      if (hasBranches && existingOrder.branchId) {
+        const [persistedActor, branch] = await Promise.all([
+          tx.user.findFirst({
+            where: { id: userId, businessId },
+            select: { role: true, selectedBranchId: true },
+          }),
+          tx.branch.findFirst({
+            where: { id: existingOrder.branchId, businessId, isActive: true },
+            select: { id: true },
+          }),
+        ]);
+        if (persistedActor?.role !== "ADMIN" || persistedActor.selectedBranchId !== existingOrder.branchId || !branch) {
+          throw new Error("Selecciona la sucursal de la venta para poder editarla.");
+        }
+      }
 
       // 🔹 calcular versión
       const lastUpdate = await tx.orderUpdate.findFirst({
@@ -638,7 +769,7 @@ export const updateOrderAction = async (
       // 🚀 FASE 1+2: revertir stock anterior (bulk UPDATE + createMany)
       {
         const revertItems = existingOrder.items.filter((item) => item.productId);
-        const stockMovementsRevert: { type: MovementType; quantity: number; productId: string; orderId: string; businessId: string; reason: string }[] = [];
+        const stockMovementsRevert: { type: MovementType; quantity: number; productId: string; orderId: string; businessId: string; reason: string; branchId?: string }[] = [];
         for (const item of revertItems) {
           stockMovementsRevert.push({
             type: "ADJUSTMENT",
@@ -647,11 +778,20 @@ export const updateOrderAction = async (
             orderId,
             businessId,
             reason: `Reversión por edición de Venta #${orderId}`,
+            ...(existingOrder.branchId ? { branchId: existingOrder.branchId } : {}),
           });
         }
-        await bulkUpdateStock(tx, aggregateStockChanges(
-          revertItems.map((i) => ({ id: i.productId!, change: i.quantity })),
-        ));
+        if (hasBranches) {
+          await applyProductStockChanges(tx, businessId, revertItems.map((item) => ({
+            productId: item.productId!,
+            change: item.quantity,
+            ...(existingOrder.branchId ? { branchId: existingOrder.branchId } : {}),
+          })), false);
+        } else {
+          await bulkUpdateStock(tx, aggregateStockChanges(
+            revertItems.map((item) => ({ id: item.productId!, change: item.quantity })),
+          ));
+        }
         await tx.stockMovement.createMany({ data: stockMovementsRevert });
       }
 
@@ -691,7 +831,7 @@ export const updateOrderAction = async (
 
       // 🚀 FASE 1+2: descontar stock nuevo (bulk UPDATE + createMany)
       {
-        const stockMovementsApply: { type: MovementType; quantity: number; productId: string; orderId: string; businessId: string; reason: string }[] = [];
+        const stockMovementsApply: { type: MovementType; quantity: number; productId: string; orderId: string; businessId: string; reason: string; branchId?: string }[] = [];
         for (const item of updatedData.products) {
           stockMovementsApply.push({
             type: "SALE",
@@ -700,11 +840,20 @@ export const updateOrderAction = async (
             orderId,
             businessId,
             reason: `Actualización por edición de Venta #${orderId}`,
+            ...(existingOrder.branchId ? { branchId: existingOrder.branchId } : {}),
           });
         }
-        await bulkUpdateStock(tx, aggregateStockChanges(
-          updatedData.products.map((p) => ({ id: p.id, change: -p.amount })),
-        ));
+        if (hasBranches) {
+          await applyProductStockChanges(tx, businessId, updatedData.products.map((product) => ({
+            productId: product.id,
+            change: -product.amount,
+            ...(existingOrder.branchId ? { branchId: existingOrder.branchId } : {}),
+          })), false);
+        } else {
+          await bulkUpdateStock(tx, aggregateStockChanges(
+            updatedData.products.map((product) => ({ id: product.id, change: -product.amount })),
+          ));
+        }
         await tx.stockMovement.createMany({ data: stockMovementsApply });
       }
 

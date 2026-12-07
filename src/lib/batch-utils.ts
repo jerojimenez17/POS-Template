@@ -48,15 +48,29 @@ export async function bulkUpdateStock(
 ): Promise<void> {
   if (changes.length === 0) return;
 
-  const values = changes.map(c =>
+  const aggregated = new Map<string, number>();
+  for (const change of changes) {
+    if (!change.id || !Number.isFinite(change.change)) {
+      throw new Error("El cambio de stock contiene datos inválidos.");
+    }
+    aggregated.set(change.id, (aggregated.get(change.id) ?? 0) + change.change);
+  }
+  const normalizedChanges = Array.from(aggregated, ([id, change]) => ({ id, change }));
+
+  const values = normalizedChanges.map(c =>
     Prisma.sql`(${c.id}, ${c.change})`
   );
 
-  await tx.$executeRaw`
+  const updatedCount = await tx.$executeRaw`
     UPDATE "Product" AS p
     SET "amount" = p.amount + v.change,
         "last_update" = NOW()
     FROM (VALUES ${Prisma.join(values)}) AS v(id, change)
     WHERE p.id = v.id
+      AND p."stockMode" = 'SHARED'
   `;
+
+  if (typeof updatedCount === "number" && updatedCount !== normalizedChanges.length) {
+    throw new Error("El cambio global incluye productos con stock por sucursal; usa una operación con contexto.");
+  }
 }

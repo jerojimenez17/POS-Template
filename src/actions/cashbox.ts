@@ -4,9 +4,12 @@ import { db } from "@/lib/db";
 import { auth } from "../../auth";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-import { requireFeature, assertWritePermission } from "@/lib/auth-gates";
+import { requireFeature, assertWritePermission, type AuthenticatedUserContext } from "@/lib/auth-gates";
 import { fail } from "@/lib/action-result";
-import type { PrismaClient } from "@prisma/client";
+import type { CashboxSession as PrismaCashboxSession, PrismaClient } from "@prisma/client";
+import type { ErrorCode } from "@/lib/action-result";
+import { lockBusinessBranchOperations } from "@/lib/server/branch-operation-lock";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 type BranchAwareClient = {
   businessFeatures?: Pick<PrismaClient["businessFeatures"], "findUnique">;
@@ -26,11 +29,22 @@ const readHasBranches = async (businessId: string, fallback = false): Promise<bo
 export const getCashboxes = async () => {
   const session = await auth();
   const businessId = session?.user?.businessId;
-  if (!businessId) return fail("No autorizado");
+  const userId = session?.user?.id;
+  if (!businessId || !userId) return fail("No autorizado");
 
   try {
+    const branchScope = await resolveBranchScope({ userId, businessId, role: session.user.role });
+    if (branchScope.featureEnabled && branchScope.scope === "unassigned") {
+      return { success: true, data: [] };
+    }
     const cashboxes = await db.cashBox.findMany({
-      where: { businessId },
+      where: {
+        businessId,
+        ...(branchScope.featureEnabled && branchScope.scope === "branch"
+          ? { branchId: branchScope.branchId }
+          : {}),
+      },
+      include: { branch: { select: { id: true, name: true } } },
       orderBy: { name: "asc" },
     });
     return { success: true, data: cashboxes };
@@ -40,7 +54,7 @@ export const getCashboxes = async () => {
   }
 };
 
-export const createCashbox = async (name: string, initialTotal: number = 0, branchId?: string) => {
+export const createCashbox = async (name: string, initialTotal: number = 0) => {
   try {
     const permissionResult = await assertWritePermission();
     if (!permissionResult.success) return fail(permissionResult.error);
@@ -48,25 +62,16 @@ export const createCashbox = async (name: string, initialTotal: number = 0, bran
     const session = await auth();
     const businessId = session?.user?.businessId;
     const role = session?.user?.role;
+    const userId = session?.user?.id;
     
-    if (!businessId || role !== "ADMIN") return fail("No autorizado");
+    if (!businessId || !userId || role !== "ADMIN") return fail("No autorizado");
 
-    // Use persisted flag data in production; session fallback is retained only
-    // for the legacy action test harness, whose DB mock does not expose this model.
-    const sessionBranchFlag = (session.user as typeof session.user & {
-      features?: { hasBranches?: boolean };
-    }).features?.hasBranches;
-    const hasBranches = await readHasBranches(businessId, sessionBranchFlag ?? false);
-    const models = db as unknown as BranchAwareClient;
-
-    if (branchId && !hasBranches) return fail("Las sucursales no están habilitadas para este negocio.");
-    if (hasBranches && !branchId) return fail("Selecciona una sucursal válida para crear la caja.");
-    if (branchId && models.branch) {
-      const branch = await models.branch.findFirst({
-        where: { id: branchId, businessId, isActive: true },
-        select: { id: true },
-      });
-      if (!branch) return fail("La sucursal no existe o no pertenece a este negocio.");
+    const branchScope = await resolveBranchScope({ userId, businessId, role });
+    const branchId = branchScope.featureEnabled && branchScope.scope === "branch"
+      ? branchScope.branchId
+      : null;
+    if (branchScope.featureEnabled && !branchId) {
+      return fail("Selecciona una sucursal activa antes de crear la caja.");
     }
 
     const where = branchId ? { businessId, branchId } : { businessId };
@@ -81,7 +86,7 @@ export const createCashbox = async (name: string, initialTotal: number = 0, bran
         name,
         total: initialTotal,
         businessId,
-        ...(branchId ? { branchId } : {}),
+        branchId,
       },
     });
     revalidateTag(CACHE_TAGS.CASHBOX, "max");
@@ -100,11 +105,21 @@ export const updateCashbox = async (id: string, name: string) => {
     const session = await auth();
     const businessId = session?.user?.businessId;
     const role = session?.user?.role;
+    const userId = session?.user?.id;
     
-    if (!businessId || role !== "ADMIN") return fail("No autorizado");
+    if (!businessId || !userId || role !== "ADMIN") return fail("No autorizado");
+
+    const branchScope = await resolveBranchScope({ userId, businessId, role });
+    if (branchScope.featureEnabled && branchScope.scope !== "branch") {
+      return fail("Selecciona una sucursal para modificar una caja.");
+    }
 
     const cashbox = await db.cashBox.update({
-      where: { id, businessId },
+      where: {
+        id,
+        businessId,
+        ...(branchScope.featureEnabled ? { branchId: branchScope.branchId } : {}),
+      },
       data: { name },
     });
     revalidateTag(CACHE_TAGS.CASHBOX, "max");
@@ -123,11 +138,21 @@ export const deleteCashbox = async (id: string) => {
     const session = await auth();
     const businessId = session?.user?.businessId;
     const role = session?.user?.role;
+    const userId = session?.user?.id;
     
-    if (!businessId || role !== "ADMIN") return fail("No autorizado");
+    if (!businessId || !userId || role !== "ADMIN") return fail("No autorizado");
+
+    const branchScope = await resolveBranchScope({ userId, businessId, role });
+    if (branchScope.featureEnabled && branchScope.scope !== "branch") {
+      return fail("Selecciona una sucursal para eliminar una caja.");
+    }
 
     await db.cashBox.delete({
-      where: { id, businessId },
+      where: {
+        id,
+        businessId,
+        ...(branchScope.featureEnabled ? { branchId: branchScope.branchId } : {}),
+      },
     });
     revalidateTag(CACHE_TAGS.CASHBOX, "max");
     return { success: true };
@@ -154,25 +179,134 @@ export const getActiveSession = async () => {
   }
 };
 
-export const openSession = async (initialBalance: number) => {
+type OpenSessionResult =
+  | { success: true; session: PrismaCashboxSession }
+  | { success: false; error: string; code?: ErrorCode };
+
+const openSessionFailure = (error: string, code?: ErrorCode): OpenSessionResult => ({
+  success: false,
+  error,
+  ...(code ? { code } : {}),
+});
+
+const openBranchCashboxSession = async (input: {
+  userId: string;
+  businessId: string;
+  role: string;
+  initialBalance: number;
+}): Promise<OpenSessionResult> => {
+  const result = await db.$transaction(async (tx) => {
+    await lockBusinessBranchOperations(tx, input.businessId);
+
+    const features = await tx.businessFeatures.findUnique({
+      where: { businessId: input.businessId },
+      select: { hasBranches: true, hasMultiCashbox: true },
+    });
+    if (features?.hasBranches !== true) {
+      return { success: false as const, error: "Las sucursales dejaron de estar habilitadas. Actualiza la página e intenta nuevamente." };
+    }
+
+    if (input.role !== "ADMIN" && input.role !== "USER") {
+      return { success: false as const, error: "No autorizado para abrir una caja de sucursal." };
+    }
+
+    const user = await tx.user.findFirst({
+      where: { id: input.userId, businessId: input.businessId },
+      select: {
+        id: true,
+        role: true,
+        branchId: true,
+        selectedBranchId: true,
+        cashboxId: true,
+        branch: { select: { id: true, name: true, businessId: true, isActive: true } },
+        selectedBranch: { select: { id: true, name: true, businessId: true, isActive: true } },
+      },
+    });
+    if (!user || user.role !== input.role) {
+      return { success: false as const, error: "La cuenta cambió. Vuelve a iniciar sesión e intenta otra vez." };
+    }
+
+    const branch = input.role === "USER" ? user.branch : user.selectedBranch;
+    const branchId = input.role === "USER" ? user.branchId : user.selectedBranchId;
+    if (!branchId || !branch || !branch.isActive || branch.businessId !== input.businessId) {
+      return {
+        success: false as const,
+        error: input.role === "ADMIN"
+          ? "Selecciona una sucursal activa antes de abrir la caja."
+          : "El vendedor no tiene una sucursal activa asignada.",
+      };
+    }
+
+    const existingSession = await tx.cashboxSession.findFirst({
+      where: { userId: input.userId, businessId: input.businessId, status: "OPEN" },
+      select: { id: true },
+    });
+    if (existingSession) {
+      return { success: false as const, error: "Ya existe una sesión abierta para este usuario." };
+    }
+
+    const branchSessionCount = await tx.cashboxSession.count({
+      where: { businessId: input.businessId, branchId, status: "OPEN" },
+    });
+    if (branchSessionCount > 0 && !features.hasMultiCashbox) {
+      return { success: false as const, error: "Ya hay una caja abierta en esta sucursal. Habilita múltiples cajas para abrir otra." };
+    }
+
+    const assignedCashbox = user.cashboxId
+      ? await tx.cashBox.findFirst({
+          where: { id: user.cashboxId, businessId: input.businessId, branchId },
+        })
+      : null;
+    const cashbox = assignedCashbox ?? await tx.cashBox.findFirst({
+      where: { businessId: input.businessId, branchId },
+      orderBy: { name: "asc" },
+    });
+    if (!cashbox) {
+      return { success: false as const, error: `No hay una caja configurada para ${branch.name}.` };
+    }
+
+    const newSession = await tx.cashboxSession.create({
+      data: {
+        userId: input.userId,
+        cashboxId: cashbox.id,
+        businessId: input.businessId,
+        branchId,
+        initialBalance: input.initialBalance,
+        status: "OPEN",
+      },
+    });
+    return { success: true as const, session: newSession };
+  }, { maxWait: 10000, timeout: 30000 });
+
+  if (!result.success) return openSessionFailure(result.error);
+  revalidateTag(CACHE_TAGS.CASHBOX, "max");
+  return { success: true, session: result.session };
+};
+
+export const openSession = async (initialBalance: number): Promise<OpenSessionResult> => {
   try {
-    const permissionResult = await assertWritePermission();
-    if (!permissionResult.success) return fail(permissionResult.error);
-
     const session = await auth();
-    const userId = session?.user?.id;
-    const businessId = session?.user?.businessId;
-    const cashboxId = session?.user?.cashboxId;
+    if (!session?.user?.id) return openSessionFailure("No autorizado");
 
-    if (!userId || !businessId) return fail("No autorizado");
+    const permissionResult = await assertWritePermission(session.user as AuthenticatedUserContext);
+    if (!permissionResult.success) return openSessionFailure(permissionResult.error, permissionResult.code);
+
+    const userId = session.user.id;
+    const businessId = session.user.businessId;
+    const cashboxId = session.user.cashboxId;
+
+    if (!userId || !businessId) return openSessionFailure("No autorizado");
 
     const sessionBranchFlag = (session.user as typeof session.user & {
       features?: { hasBranches?: boolean };
     }).features?.hasBranches;
     if (await readHasBranches(businessId, sessionBranchFlag ?? false)) {
-      // Branch sessions are intentionally fail-closed until openSession and
-      // feature disable share and verify the same PostgreSQL coordination lock.
-      return fail("La apertura de sesiones por sucursal está temporalmente bloqueada hasta habilitar la coordinación transaccional segura.");
+      return openBranchCashboxSession({
+        userId,
+        businessId,
+        role: session.user.role,
+        initialBalance,
+      });
     }
 
     // Phase 4 Protection Gates: check if multiple sessions active
@@ -181,7 +315,7 @@ export const openSession = async (initialBalance: number) => {
     });
     if (activeSessionsCount >= 1) {
       const featureResult = await requireFeature("hasMultiCashbox");
-      if (!featureResult.success) return fail(featureResult.error);
+      if (!featureResult.success) return openSessionFailure(featureResult.error, featureResult.code);
     }
 
     // 1. Verify user has a cashbox assigned
@@ -190,19 +324,19 @@ export const openSession = async (initialBalance: number) => {
       // For fallback, let's try to find their assigned cashbox from DB since session might be stale
       const userFromDb = await db.user.findUnique({ where: { id: userId }, select: { cashboxId: true } });
       if (!userFromDb?.cashboxId) {
-        return { error: "No tienes una caja asignada." };
+        return openSessionFailure("No tienes una caja asignada.");
       }
     }
 
     const assignedCashboxId = cashboxId || (await db.user.findUnique({ where: { id: userId } }))?.cashboxId;
-    if (!assignedCashboxId) return { error: "No tienes una caja asignada." };
+    if (!assignedCashboxId) return openSessionFailure("No tienes una caja asignada.");
 
     // 2. Check if already open
     const existing = await db.cashboxSession.findFirst({
       where: { userId, status: "OPEN" },
     });
     if (existing) {
-      return { error: "Ya existe una sesión abierta." };
+      return openSessionFailure("Ya existe una sesión abierta.");
     }
 
     // 3. Create session
@@ -221,7 +355,7 @@ export const openSession = async (initialBalance: number) => {
     return { success: true, session: newSession };
   } catch (error) {
     console.error("Error opening session:", error);
-    return fail("Error al abrir sesión");
+    return openSessionFailure("Error al abrir sesión");
   }
 };
 
@@ -318,11 +452,20 @@ export const closeSession = async (finalBalanceInput?: number) => {
 export const getCashboxSessions = async (cashboxId: string) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
-  if (!businessId) return fail("No autorizado");
+  const userId = session?.user?.id;
+  if (!businessId || !userId) return fail("No autorizado");
 
   try {
+    const branchScope = await resolveBranchScope({ userId, businessId, role: session.user.role });
+    if (branchScope.featureEnabled && branchScope.scope === "unassigned") return fail("No tienes una sucursal asignada.");
     const sessions = await db.cashboxSession.findMany({
-      where: { cashboxId, businessId },
+      where: {
+        cashboxId,
+        businessId,
+        ...(branchScope.featureEnabled && branchScope.scope === "branch"
+          ? { branchId: branchScope.branchId }
+          : {}),
+      },
       orderBy: { startTime: "desc" },
     });
     return { success: true, data: sessions };

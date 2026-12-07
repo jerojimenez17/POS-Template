@@ -9,6 +9,14 @@ const { authMock, orderFindManyMock, saleReturnFindManyMock, stockMovementFindMa
 }));
 
 vi.mock("@/auth", () => ({ auth: authMock }));
+vi.mock("@/lib/server/branch-context", () => ({
+  resolveBranchScope: vi.fn().mockResolvedValue({
+    featureEnabled: false,
+    scope: "legacy",
+    branchId: null,
+    branchName: null,
+  }),
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     order: { findMany: orderFindManyMock },

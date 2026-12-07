@@ -56,29 +56,31 @@ describe("ProductForm - Select Group Layout", () => {
   });
 
   describe("FormItem width classes", () => {
-    it("should have flex-1 on category FormItem", () => {
+    it("lets category fields shrink without squeezing their create button", () => {
       const { container } = render(<ProductForm onClose={onClose} />);
       const formItem = container.querySelector(
         "[data-testid='create-attribute-category']",
       )?.parentElement?.previousElementSibling;
-      // Select's FormItem should have flex-1
-      if (formItem) {
-        expect(formItem.className).toContain("flex-1");
-      }
+      expect(formItem).not.toBeNull();
+      expect(formItem?.className).toContain("flex-1");
+      expect(formItem?.className).toContain("min-w-0");
     });
   });
 
   describe("Form grid layout", () => {
-    it("should render with grid-cols-1 md:grid-cols-2 classes", () => {
+    it("keeps a single column until the form container is wide enough for two", () => {
       const { container } = render(<ProductForm onClose={onClose} />);
       const form = container.querySelector("form");
+      const formContainer = form?.parentElement;
       expect(form?.className).toContain("grid-cols-1");
-      expect(form?.className).toContain("md:grid-cols-2");
+      expect(form?.className).toContain("@xl/product-form:grid-cols-2");
+      expect(form?.className).not.toContain("md:grid-cols-2");
+      expect(formContainer?.className).toContain("@container/product-form");
     });
   });
 
   describe("CreateAttributeModal button alignment", () => {
-    it("should have consistent pt-1.5 on all create-attribute button wrappers", () => {
+    it("keeps all create-attribute buttons from shrinking beside their selects", () => {
       const { container } = render(<ProductForm onClose={onClose} />);
       const categoryBtn = container.querySelector(
         "[data-testid='create-attribute-category']",
@@ -93,11 +95,17 @@ describe("ProductForm - Select Group Layout", () => {
         "[data-testid='create-attribute-supplier']",
       )?.parentElement;
 
-      expect(categoryBtn?.className).toContain("pt-1.5");
-      expect(subcategoryBtn?.className).toContain("pt-1.5");
-      expect(brandBtn?.className).toContain("pt-1.5");
-      expect(supplierBtn?.className).toContain("pt-1.5");
+      expect(categoryBtn?.className).toContain("shrink-0");
+      expect(subcategoryBtn?.className).toContain("shrink-0");
+      expect(brandBtn?.className).toContain("shrink-0");
+      expect(supplierBtn?.className).toContain("shrink-0");
+      expect(categoryBtn?.className).not.toContain("pt-1.5");
     });
+  });
+
+  it("allows the barcode input to flex without pushing its scanner button out", () => {
+    render(<ProductForm onClose={onClose} />);
+    expect(screen.getByPlaceholderText("Ej: 7790001234567").className).toContain("min-w-0");
   });
 
   describe("SelectTrigger styling consistency", () => {

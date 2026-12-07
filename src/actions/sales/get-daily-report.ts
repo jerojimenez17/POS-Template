@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import type { StockActivityItem } from "@/components/StockActivityModal";
 import { db } from "@/lib/db";
 import { fail } from "@/lib/action-result";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 interface ReportOrder {
   total: number;
@@ -20,7 +21,8 @@ interface ReportReturn {
 export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
-  if (!businessId) return { error: "No autorizado" };
+  const userId = session?.user?.id;
+  if (!businessId || !userId) return { error: "No autorizado" };
 
   const start = new Date(startDate);
   start.setHours(0, 0, 0, 0);
@@ -28,15 +30,30 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
   end.setHours(23, 59, 59, 999);
 
   try {
+    const branchScope = await resolveBranchScope({
+      userId,
+      businessId,
+      role: session.user.role,
+    });
+    if (branchScope.scope === "unassigned") {
+      return fail("El usuario no tiene una sucursal activa asignada.", "FORBIDDEN");
+    }
+
     const [orders, returns, stockMovements] = await Promise.all([
       db.order.findMany({
-        where: { businessId, date: { gte: start, lte: end }, paidStatus: "pago" },
+        where: {
+          businessId,
+          date: { gte: start, lte: end },
+          paidStatus: "pago",
+          ...(branchScope.scope === "branch" ? { branchId: branchScope.branchId } : {}),
+        },
         include: { items: true },
       }),
       db.saleReturn.findMany({
         where: {
           businessId,
           date: { gte: start, lte: end },
+          ...(branchScope.scope === "branch" ? { order: { branchId: branchScope.branchId } } : {}),
           NOT: { status: "REJECTED" },
           OR: [
             { kind: "MANUAL_RETURN", status: { in: ["PENDING", "AUTHORIZED"] } },
@@ -46,7 +63,11 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
         include: { items: true },
       }),
       db.stockMovement.findMany({
-        where: { businessId, date: { gte: start, lte: end } },
+        where: {
+          businessId,
+          date: { gte: start, lte: end },
+          ...(branchScope.scope === "branch" ? { branchId: branchScope.branchId } : {}),
+        },
         include: { product: true },
       }),
     ]);

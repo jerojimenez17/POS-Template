@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { getDailyReportAction } from "@/actions/sales/get-daily-report";
 import {
   Card,
@@ -24,6 +24,7 @@ import { format, addDays, subDays, addMonths, subMonths, addYears, subYears, sta
 import { es } from "date-fns/locale";
 import StockActivityModal, { StockActivityItem } from "./StockActivityModal";
 import { pusherClient } from "@/lib/pusher-client";
+import { useBranchContext } from "@/context/BranchContext";
 
 export interface PeriodicReportData {
   totalSales: number;
@@ -40,6 +41,10 @@ export interface PeriodicReportData {
   };
 }
 
+type PeriodicReportSnapshot =
+  | { key: string; report: PeriodicReportData }
+  | { key: string; error: string };
+
 interface PeriodicReportProps {
   period: "daily" | "monthly" | "yearly";
   session?: {
@@ -48,36 +53,54 @@ interface PeriodicReportProps {
 }
 
 const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
+  const { scope: branchScope, selectedBranchId, isLoading: isBranchContextLoading } = useBranchContext();
   const [date, setDate] = useState(new Date());
-  const [loading, setLoading] = useState(true);
-  const [report, setReport] = useState<PeriodicReportData | null>(null);
+  const [reportSnapshot, setReportSnapshot] = useState<PeriodicReportSnapshot | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [refreshToggle, setRefreshToggle] = useState(0);
-
-  const fetchReport = useCallback(async (selectedDate: Date) => {
-    setLoading(true);
-    
-    let startDate = selectedDate;
-    let endDate = selectedDate;
-    
-    if (period === "monthly") {
-      startDate = startOfMonth(selectedDate);
-      endDate = endOfMonth(selectedDate);
-    } else if (period === "yearly") {
-      startDate = startOfYear(selectedDate);
-      endDate = endOfYear(selectedDate);
-    }
-    
-    const res = await getDailyReportAction(startDate, endDate);
-    if (res.success) {
-      setReport(res.data as PeriodicReportData);
-    }
-    setLoading(false);
-  }, [period]);
+  const reportKey = `${period}:${date.toISOString()}:${refreshToggle}:${branchScope}:${selectedBranchId ?? "all"}`;
+  const currentSnapshot = reportSnapshot?.key === reportKey ? reportSnapshot : null;
+  const report = currentSnapshot && "report" in currentSnapshot ? currentSnapshot.report : null;
+  const reportError = currentSnapshot && "error" in currentSnapshot ? currentSnapshot.error : null;
+  const loading = isBranchContextLoading || currentSnapshot === null;
 
   useEffect(() => {
-    fetchReport(date);
-  }, [date, period, refreshToggle, fetchReport]);
+    if (isBranchContextLoading) return;
+    let active = true;
+
+    const loadReport = async () => {
+      let startDate = date;
+      let endDate = date;
+
+      if (period === "monthly") {
+        startDate = startOfMonth(date);
+        endDate = endOfMonth(date);
+      } else if (period === "yearly") {
+        startDate = startOfYear(date);
+        endDate = endOfYear(date);
+      }
+
+      try {
+        const result = await getDailyReportAction(startDate, endDate);
+        if (!active) return;
+        if (result.success) {
+          setReportSnapshot({ key: reportKey, report: result.data as PeriodicReportData });
+        } else {
+          setReportSnapshot({
+            key: reportKey,
+            error: ("error" in result ? result.error : undefined) ?? "No se pudo cargar el reporte.",
+          });
+        }
+      } catch {
+        if (active) setReportSnapshot({ key: reportKey, error: "No se pudo cargar el reporte." });
+      }
+    };
+
+    void loadReport();
+    return () => {
+      active = false;
+    };
+  }, [date, period, refreshToggle, branchScope, selectedBranchId, isBranchContextLoading, reportKey]);
 
   useEffect(() => {
     if (session?.user?.businessId) {
@@ -123,6 +146,17 @@ const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
 
   if (loading && !report) {
     return <div className="h-full flex px-4 py-8 items-center justify-center"><Spinner /></div>;
+  }
+
+  if (reportError) {
+    return (
+      <div className="mx-auto max-w-5xl rounded-xl border border-red-200 bg-white p-6 text-red-700 dark:border-red-900 dark:bg-gray-900 dark:text-red-300" role="alert">
+        <p>{reportError}</p>
+        <Button className="mt-3" variant="outline" onClick={() => setRefreshToggle((current) => current + 1)}>
+          Reintentar
+        </Button>
+      </div>
+    );
   }
 
   const title = period === "daily" ? "Reporte Diario" : period === "monthly" ? "Reporte Mensual" : "Reporte Anual";

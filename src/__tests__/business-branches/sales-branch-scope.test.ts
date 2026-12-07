@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getSalesAction } from "@/actions/sales";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
@@ -11,17 +12,20 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(),
       findFirst: vi.fn(),
     },
-    businessFeatures: { findUnique: vi.fn() },
-    user: { findUnique: vi.fn() },
   },
 }));
+vi.mock("@/lib/server/branch-context", () => ({ resolveBranchScope: vi.fn() }));
 
 describe("sales branch authorization and legacy visibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(db.order.findMany).mockResolvedValue([] as never);
-    vi.mocked(db.businessFeatures.findUnique).mockResolvedValue({ hasBranches: true } as never);
-    vi.mocked(db.user.findUnique).mockResolvedValue({ branchId: "branch-a" } as never);
+    vi.mocked(resolveBranchScope).mockResolvedValue({
+      featureEnabled: true,
+      scope: "branch",
+      branchId: "branch-a",
+      branchName: "Centro",
+    });
   });
 
   it("always constrains a USER query to the persisted assigned branch and tenant", async () => {
@@ -62,6 +66,12 @@ describe("sales branch authorization and legacy visibility", () => {
   });
 
   it("keeps branch-null legacy sales in the unfiltered ADMIN business summary", async () => {
+    vi.mocked(resolveBranchScope).mockResolvedValue({
+      featureEnabled: true,
+      scope: "all",
+      branchId: null,
+      branchName: null,
+    });
     vi.mocked(auth).mockResolvedValue({
       user: { id: "admin-a", role: "ADMIN", businessId: "business-a" },
     } as never);

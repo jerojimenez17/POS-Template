@@ -4,10 +4,11 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { PAGINATION } from "@/lib/pagination";
 import type BillState from "@/models/BillState";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { normalizePaymentMethod } from "@/utils/payment-methods";
 import { classifySalesSearchPresentation } from "@/services/sales-document-classification";
 import { mapOrderToBillState } from "./history";
+import { resolveBranchScope } from "@/lib/server/branch-context";
 
 export interface SalesFilters {
   // FACTURA_C is retained as the token emitted by the current UI. Both it and
@@ -43,15 +44,14 @@ export const getSalesAction = async (
     const businessId = session?.user?.businessId;
     if (!businessId) return { sales: [], nextCursor: null };
 
-    const role = session.user.role;
-    const branchFeatureModel = (db as unknown as {
-      businessFeatures?: Pick<PrismaClient["businessFeatures"], "findUnique">;
-    }).businessFeatures;
-    const branchFeatures = await branchFeatureModel?.findUnique({
-      where: { businessId },
-      select: { hasBranches: true },
+    const userId = session.user.id;
+    if (!userId) return { sales: [], nextCursor: null };
+    const branchScope = await resolveBranchScope({
+      userId,
+      businessId,
+      role: session.user.role,
     });
-    const hasBranches = branchFeatures?.hasBranches === true;
+    if (branchScope.scope === "unassigned") return { sales: [], nextCursor: null };
 
     const requestedTake = params?.take ?? PAGINATION.SALES_MAX;
     const take = Number.isFinite(requestedTake)
@@ -59,23 +59,14 @@ export const getSalesAction = async (
       : PAGINATION.SALES_MAX;
     const filters = params?.filters;
     const where: Prisma.OrderWhereInput = { businessId, paidStatus: "pago" };
-    if (hasBranches && role === "USER") {
-      const persistedUser = session.user.id
-        ? await db.user.findUnique({
-            where: { id: session.user.id, businessId },
-            select: { branchId: true },
-          })
-        : null;
-      if (!persistedUser?.branchId) return { sales: [], nextCursor: null };
-      // The assigned branch is authoritative; a caller-supplied selector is ignored.
-      where.branchId = persistedUser.branchId;
-    } else if (hasBranches && role === "ADMIN" && filters?.branchId) {
+    if (branchScope.scope === "branch") {
+      // The persisted USER assignment or ADMIN selection is authoritative.
+      where.branchId = branchScope.branchId;
+    } else if (branchScope.scope === "all" && filters?.branchId) {
       // The tenant predicate remains mandatory, so an external branch ID can
       // never reveal orders from another Business.
       where.branchId = filters.branchId;
-    } else if (filters?.branchId && !hasBranches) {
-      return { sales: [], nextCursor: null };
-    } else if (filters?.branchId && role !== "ADMIN") {
+    } else if (filters?.branchId && branchScope.scope === "legacy") {
       return { sales: [], nextCursor: null };
     }
     if (filters?.seller) where.seller = filters.seller;

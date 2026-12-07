@@ -1,5 +1,7 @@
 # Business branches — QA checklist (G2)
 
+> **Supersedido para implementación.** Esta checklist pertenece al alcance inicial. Usar `ODD.md` como fuente de criterios vigente; en particular, ahora hay que cubrir stock por producto/sucursal y el selector global de contexto.
+
 ## Unit/component tests added in this step
 
 - [ ] `hasBranches` is exposed as a separate Super Admin feature control, defaults off when the initial feature value is false, and is not coupled to the plan presets.

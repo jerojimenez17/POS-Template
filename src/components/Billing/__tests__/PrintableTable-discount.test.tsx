@@ -10,7 +10,15 @@ import Product from "@/models/Product";
 
 vi.mock("@/actions/stock", () => ({
   getProductByCode: vi.fn().mockResolvedValue(null),
+  getProductsByCode: vi.fn().mockResolvedValue([]),
   getProductsBySearch: vi.fn().mockResolvedValue([]),
+  getPosProductByCode: vi.fn().mockResolvedValue(null),
+  getPosProductsByCode: vi.fn().mockResolvedValue([]),
+  getPosProductsBySearch: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("@/context/BranchContext", () => ({
+  useBranchContext: () => ({ featureEnabled: false, scope: "legacy", selectedBranchId: null }),
 }));
 
 vi.mock("@/actions/business", () => ({

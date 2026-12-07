@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { bulkUpdateAmounts } from "@/actions/stock";
+import { db } from "@/lib/db";
 
 vi.mock("@/lib/db", () => ({
   db: {
     product: {
       findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -22,6 +24,7 @@ vi.mock("next/cache", () => ({
 describe("bulkUpdateAmounts Server Action", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(db.product.updateMany).mockResolvedValue({ count: 1 } as never);
   });
 
   it("should update amounts for selected products with valid amountChange and mode 'set'", async () => {
@@ -41,7 +44,7 @@ describe("bulkUpdateAmounts Server Action", () => {
     const result = await bulkUpdateAmounts(["product-1"], 100, "set");
 
     expect(result.success).toBe(true);
-    expect(db.$transaction).toHaveBeenCalled();
+    expect(db.product.updateMany).toHaveBeenCalled();
   });
 
   it("should update amounts for selected products with valid amountChange and mode 'add'", async () => {
@@ -61,7 +64,7 @@ describe("bulkUpdateAmounts Server Action", () => {
     const result = await bulkUpdateAmounts(["product-1"], 25, "add");
 
     expect(result.success).toBe(true);
-    expect(db.$transaction).toHaveBeenCalled();
+    expect(db.product.updateMany).toHaveBeenCalled();
   });
 
   it("should update amounts for selected products with valid amountChange and mode 'subtract'", async () => {
@@ -81,7 +84,7 @@ describe("bulkUpdateAmounts Server Action", () => {
     const result = await bulkUpdateAmounts(["product-1"], 20, "subtract");
 
     expect(result.success).toBe(true);
-    expect(db.$transaction).toHaveBeenCalled();
+    expect(db.product.updateMany).toHaveBeenCalled();
   });
 
   it("should apply correct 'set' mode: newAmount = amountChange", async () => {
@@ -100,9 +103,9 @@ describe("bulkUpdateAmounts Server Action", () => {
 
     await bulkUpdateAmounts(["product-1"], 100, "set");
 
-    expect(db.product.update).toHaveBeenCalledWith(
+    expect(db.product.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "product-1" },
+        where: expect.objectContaining({ id: { in: ["product-1"] }, businessId: "business-123", stockMode: "SHARED" }),
         data: expect.objectContaining({
           amount: 100,
         }),
@@ -126,9 +129,9 @@ describe("bulkUpdateAmounts Server Action", () => {
 
     await bulkUpdateAmounts(["product-1"], 25, "add");
 
-    expect(db.product.update).toHaveBeenCalledWith(
+    expect(db.product.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "product-1" },
+        where: expect.objectContaining({ id: { in: ["product-1"] }, businessId: "business-123", stockMode: "SHARED" }),
         data: expect.objectContaining({
           amount: { increment: 25 },
         }),
@@ -152,9 +155,9 @@ describe("bulkUpdateAmounts Server Action", () => {
 
     await bulkUpdateAmounts(["product-1"], 20, "subtract");
 
-    expect(db.product.update).toHaveBeenCalledWith(
+    expect(db.product.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "product-1" },
+        where: expect.objectContaining({ id: { in: ["product-1"] }, businessId: "business-123", stockMode: "SHARED" }),
         data: expect.objectContaining({
           amount: { decrement: 20 },
         }),
@@ -179,9 +182,9 @@ describe("bulkUpdateAmounts Server Action", () => {
     const result = await bulkUpdateAmounts(["product-1"], 20, "subtract");
 
     expect(result.success).toBe(true);
-    expect(db.product.update).toHaveBeenCalledWith(
+    expect(db.product.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "product-1" },
+        where: expect.objectContaining({ id: { in: ["product-1"] }, businessId: "business-123", stockMode: "SHARED" }),
         data: expect.objectContaining({
           amount: { decrement: 20 },
         }),
@@ -207,7 +210,7 @@ describe("bulkUpdateAmounts Server Action", () => {
     const { db } = await import("@/lib/db");
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    (db.$transaction as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("DB error"));
+    vi.mocked(db.product.updateMany).mockRejectedValue(new Error("DB error"));
 
     const result = await bulkUpdateAmounts(["product-1"], 50, "set");
 
@@ -232,9 +235,11 @@ describe("bulkUpdateAmounts Server Action", () => {
 
     await bulkUpdateAmounts(["product-1"], 100, "set");
 
-    expect(db.product.update).toHaveBeenCalledTimes(1);
-    expect(db.product.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "product-1" } })
+    expect(db.product.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.product.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ["product-1"] }, businessId: "business-123", stockMode: "SHARED" }),
+      })
     );
   });
 
@@ -256,5 +261,16 @@ describe("bulkUpdateAmounts Server Action", () => {
     await bulkUpdateAmounts(["product-1"], 100, "set");
 
     expect(revalidatePath).toHaveBeenCalledWith("/stock");
+  });
+
+  it("fails closed when the database update skips a branch-stock product", async () => {
+    vi.mocked(db.product.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    const result = await bulkUpdateAmounts(["product-1"], 50, "set");
+
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/stock por sucursal/i) });
+    expect(db.product.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ stockMode: "SHARED" }),
+    }));
   });
 });

@@ -1,5 +1,7 @@
 # Sucursales por Business — especificación técnica
 
+> **Supersedida para implementación.** El alcance se amplió para incluir selector global de sucursal, filtro de reportes y stock configurable por producto. `ODD.md` es la fuente de verdad actual; esta especificación conserva el primer diseño para referencia histórica.
+
 ## Estado, alcance y decisiones confirmadas
 
 - **Etapa:** G1 — arquitectura y criterios de aceptación. Este documento no autoriza todavía cambios de código, schema ni pruebas.

@@ -1,12 +1,13 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { UserRole, Plan } from "@prisma/client";
+import { UserRole, Plan, ProductStockMode } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { auth } from "@/lib/auth";
 import { fail } from "@/lib/action-result";
 import { z } from "zod";
+import { lockBusinessBranchOperations } from "@/lib/server/branch-operation-lock";
 
 const updateBusinessFeaturesSchema = z.object({
   businessId: z.string().trim().min(1),
@@ -130,6 +131,8 @@ export const updateBusinessFeaturesAction = async (payload: UpdateBusinessFeatur
 
   try {
     await db.$transaction(async (tx) => {
+      await lockBusinessBranchOperations(tx, input.businessId);
+
       const business = await tx.business.findUnique({
         where: { id: input.businessId },
       });
@@ -143,13 +146,42 @@ export const updateBusinessFeaturesAction = async (payload: UpdateBusinessFeatur
         : null;
       const hasBranches = input.hasBranches ?? existingFeatures?.hasBranches ?? false;
 
-      // Do not perform a non-serialized count-then-disable. Branch session
-      // opening still needs the same PostgreSQL coordination lock before this
-      // transition can safely be enabled.
       if (existingFeatures?.hasBranches === true && !hasBranches) {
-        throw new Error(
-          "No se desactivaron las sucursales: el apagado seguro está bloqueado hasta coordinarlo transaccionalmente con la apertura de sesiones. Cierre cualquier sesión de sucursal y reintente cuando el flujo de apertura con bloqueo esté disponible.",
-        );
+        const openSessions = await tx.cashboxSession.findMany({
+          where: {
+            businessId: input.businessId,
+            status: "OPEN",
+            OR: [
+              { branchId: { not: null } },
+              { cashbox: { branchId: { not: null } } },
+            ],
+          },
+          select: {
+            id: true,
+            startTime: true,
+            user: { select: { name: true, email: true } },
+            branch: { select: { name: true } },
+            cashbox: { select: { name: true, branch: { select: { name: true } } } },
+          },
+          orderBy: { startTime: "asc" },
+        });
+        if (openSessions.length > 0) {
+          const details = openSessions.map((item) => {
+            const branchName = item.branch?.name ?? item.cashbox.branch?.name ?? "Sucursal";
+            const cashierName = item.user.name ?? item.user.email ?? "Vendedor";
+            return `${branchName} / ${item.cashbox.name} (${cashierName}, ${item.startTime.toLocaleString("es-AR")})`;
+          }).join("; ");
+          throw new Error(`Cierra las cajas de sucursal abiertas antes de desactivar Sucursales: ${details}.`);
+        }
+
+        const branchStockProductCount = await tx.product.count({
+          where: { businessId: input.businessId, stockMode: ProductStockMode.BY_BRANCH },
+        });
+        if (branchStockProductCount > 0) {
+          throw new Error(
+            `No se puede desactivar Sucursales mientras ${branchStockProductCount} producto(s) mantengan stock por sucursal. Consolida esos productos a stock compartido y reintenta.`,
+          );
+        }
       }
 
       await tx.businessFeatures.upsert({

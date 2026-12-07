@@ -468,7 +468,7 @@ export function FeaturesForm({ businessId, businessName, initialFeatures }: Feat
                 <div>
                   <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Sucursales</h4>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Funcionalidad en implementación: todavía no habilita la operación POS por sucursal. Con el flag activo, la apertura de sesiones está bloqueada y no se permite desactivarlo temporalmente por seguridad.
+                    Permite administrar sucursales, asignar vendedores, seleccionar el contexto y filtrar reportes. La cantidad y los precios por sucursal siguen en implementación; conserva el stock compartido mientras tanto.
                   </p>
                 </div>
               </div>

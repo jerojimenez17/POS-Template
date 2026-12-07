@@ -1,5 +1,7 @@
 # Sucursales por Business — plan de implementación
 
+> **Supersedido para implementación.** El alcance actual incorpora selector global, reportes filtrados y stock opcional por sucursal/producto. Seguir `ODD.md`; este roadmap corresponde al primer diseño, con stock compartido únicamente.
+
 ## Propósito y límites
 
 Roadmap técnico para la etapa posterior a la especificación. Este entregable de arquitectura no implementa código, schema o pruebas. La implementación deberá seguir el orden indicado, revisar el árbol vigente y ampliar el inventario de archivos si aparecen nuevas rutas de operación.

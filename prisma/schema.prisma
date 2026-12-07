@@ -1,7 +1,7 @@
 // prisma/schema.prisma
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
@@ -46,23 +46,23 @@ model Business {
 
   users User[] @relation("BusinessUsers")
 
-  products        Product[]
-  branches        Branch[]
-  suppliers       Supplier[]
-  categories      Category[]
-  subcategories   Subcategory[]
-  brands          Brand[]
-  clients         Client[]
-  cashBoxes       CashBox[]
-  cashboxSessions CashboxSession[]
-  rankings        ProductRanking[]
-  orders          Order[]
-  cashMovements   CashMovement[]
-  saleReturns     SaleReturn[]
-  fiscalSnapshotGrants AuthorizedFiscalSnapshotGrant[]
+  products               Product[]
+  branches               Branch[]
+  suppliers              Supplier[]
+  categories             Category[]
+  subcategories          Subcategory[]
+  brands                 Brand[]
+  clients                Client[]
+  cashBoxes              CashBox[]
+  cashboxSessions        CashboxSession[]
+  rankings               ProductRanking[]
+  orders                 Order[]
+  cashMovements          CashMovement[]
+  saleReturns            SaleReturn[]
+  fiscalSnapshotGrants   AuthorizedFiscalSnapshotGrant[]
   authorizedArcaQrGrants AuthorizedArcaQrGrant[]
-  paymentVouchers PaymentVoucher[]
-  stockMovements  StockMovement[]
+  paymentVouchers        PaymentVoucher[]
+  stockMovements         StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -71,30 +71,30 @@ model Business {
   cuit              String?
   razonSocial       String?
   inicioActividades DateTime?
-  condicionIva      IvaCondition      @default(MONOTRIBUTO)
+  condicionIva      IvaCondition   @default(MONOTRIBUTO)
   address           String?
-  qzTray            Boolean           @default(false)
-  cert              String?           @db.Text
-  key               String?           @db.Text
-  ptoVenta          Int[]             @default([])
+  qzTray            Boolean        @default(false)
+  cert              String?        @db.Text
+  key               String?        @db.Text
+  ptoVenta          Int[]          @default([])
   // Arca Fileds Ends
-  accountStatus     BusinessStatus    @default(ACTIVO)
+  accountStatus     BusinessStatus @default(ACTIVO)
   lastPaymentDate   DateTime?
 
   // Branding fields
-  brandLogo             String?   // URL to uploaded logo
-  brandPrimaryColor     String?   @default("#2563eb") // hex color
-  brandSecondaryColor   String?   @default("#f59e0b") // hex color
+  brandLogo           String? // URL to uploaded logo
+  brandPrimaryColor   String? @default("#2563eb") // hex color
+  brandSecondaryColor String? @default("#f59e0b") // hex color
 
   // Settings
-  defaultInvoiceDueDays       Int?      @default(30)
-  enableCustomerNotifications Boolean?  @default(false)
-  enableLowStockAlerts        Boolean?  @default(false)
-  lowStockThreshold           Int?      @default(10)
-  timezone                    String?   @default("America/Argentina/Buenos_Aires")
-  orderUpdates      OrderUpdate[]
-  features          BusinessFeatures?
-  shortcutConfigs   ShortcutConfig[]
+  defaultInvoiceDueDays       Int?              @default(30)
+  enableCustomerNotifications Boolean?          @default(false)
+  enableLowStockAlerts        Boolean?          @default(false)
+  lowStockThreshold           Int?              @default(10)
+  timezone                    String?           @default("America/Argentina/Buenos_Aires")
+  orderUpdates                OrderUpdate[]
+  features                    BusinessFeatures?
+  shortcutConfigs             ShortcutConfig[]
 }
 
 enum BusinessStatus {
@@ -133,11 +133,14 @@ model Branch {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  users         User[]
-  orders        Order[]
-  cashBoxes     CashBox[]
-  sessions      CashboxSession[]
-  productPrices BranchProductPrice[]
+  users           User[]               @relation("UserAssignedBranch")
+  adminSelections User[]               @relation("UserSelectedBranch")
+  orders          Order[]
+  cashBoxes       CashBox[]
+  sessions        CashboxSession[]
+  productPrices   BranchProductPrice[]
+  productStocks   BranchProductStock[]
+  stockMovements  StockMovement[]
 
   @@unique([businessId, name])
   @@index([businessId, isActive])
@@ -155,6 +158,24 @@ model BranchProductPrice {
 
   @@unique([branchId, productId])
   @@index([branchId])
+  @@index([productId])
+}
+
+enum ProductStockMode {
+  SHARED
+  BY_BRANCH
+}
+
+model BranchProductStock {
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity  Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([branchId, productId])
   @@index([productId])
 }
 
@@ -199,12 +220,14 @@ model User {
   image         String?
   accounts      Account[]
 
-  businessId   String
-  business     Business      @relation("BusinessUsers", fields: [businessId], references: [id])
-  branchId     String?
-  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  orderUpdates OrderUpdate[]
-  requestedSaleReturns SaleReturn[] @relation("SaleReturnRequester")
+  businessId           String
+  business             Business      @relation("BusinessUsers", fields: [businessId], references: [id])
+  branchId             String?
+  branch               Branch?       @relation("UserAssignedBranch", fields: [branchId], references: [id], onDelete: Restrict)
+  selectedBranchId     String?
+  selectedBranch       Branch?       @relation("UserSelectedBranch", fields: [selectedBranchId], references: [id], onDelete: SetNull)
+  orderUpdates         OrderUpdate[]
+  requestedSaleReturns SaleReturn[]  @relation("SaleReturnRequester")
 
   cashboxId String?
   cashbox   CashBox?         @relation(fields: [cashboxId], references: [id])
@@ -213,6 +236,7 @@ model User {
   soldOrders Order[] @relation("OrderSeller")
 
   @@index([businessId, branchId])
+  @@index([businessId, selectedBranchId])
 }
 
 // Enums
@@ -229,15 +253,15 @@ enum PaidStatus {
 }
 
 model Supplier {
-  id            String   @id @default(cuid())
-  name          String
-  email         String?
-  phone         String?
-  discount      Float    @default(0)
-  iva           Float    @default(0)
-  gain          Float    @default(0)
-  creation_date DateTime @default(now())
-  excelColumnMapping Json? @db.JsonB
+  id                 String   @id @default(cuid())
+  name               String
+  email              String?
+  phone              String?
+  discount           Float    @default(0)
+  iva                Float    @default(0)
+  gain               Float    @default(0)
+  creation_date      DateTime @default(now())
+  excelColumnMapping Json?    @db.JsonB
 
   // Make optional for migration
   businessId String
@@ -261,15 +285,17 @@ model Product {
   subCategoryId String?
   subCategory   Subcategory? @relation(fields: [subCategoryId], references: [id])
 
-  price        Float   @default(0) // Cost price
-  salePrice    Float   @default(0)
-  gain         Float   @default(0)
-  amount       Float   @default(0)
+  price        Float            @default(0) // Cost price
+  salePrice    Float            @default(0)
+  gain         Float            @default(0)
+  stockMode    ProductStockMode @default(SHARED)
+  // Business-wide total; in BY_BRANCH mode it equals the sum of branch quantities.
+  amount       Float            @default(0)
   unit         String?
   image        String?
   imageName    String?
   images       ProductImage[]
-  client_bonus Float   @default(0)
+  client_bonus Float            @default(0)
 
   supplierId String?
   supplier   Supplier? @relation(fields: [supplierId], references: [id])
@@ -290,6 +316,7 @@ model Product {
   saleReturnItems SaleReturnItem[]
   shortcutConfigs ShortcutConfig[]
   branchPrices    BranchProductPrice[]
+  branchStocks    BranchProductStock[]
 
   @@index([businessId])
   @@index([businessId, description])
@@ -372,16 +399,16 @@ model Brand {
 }
 
 model Client {
-  id        String  @id @default(cuid())
-  name      String
-  address   String?
-  cellPhone String? // Storing as string for flexibility
-  cuit         String?
-  ivaCondition String?
+  id                   String  @id @default(cuid())
+  name                 String
+  address              String?
+  cellPhone            String? // Storing as string for flexibility
+  cuit                 String?
+  ivaCondition         String?
   fiscalDocumentType   String?
   fiscalDocumentNumber String?
-  email     String?
-  balance   Float   @default(0)
+  email                String?
+  balance              Float   @default(0)
 
   date        DateTime @default(now()) // Creation date
   last_update DateTime @default(now())
@@ -416,15 +443,15 @@ model Order {
   businessId String
   business   Business @relation(fields: [businessId], references: [id])
   branchId   String?
-  branch     Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
   sellerId   String?
-  sellerUser User? @relation("OrderSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  sellerUser User?    @relation("OrderSeller", fields: [sellerId], references: [id], onDelete: SetNull)
 
-  items          OrderItem[]
-  returns        SaleReturn[]
-  stockMovements StockMovement[]
-  updates        OrderUpdate[]
-  cashMovements  CashMovement[]
+  items                 OrderItem[]
+  returns               SaleReturn[]
+  stockMovements        StockMovement[]
+  updates               OrderUpdate[]
+  cashMovements         CashMovement[]
   authorizedArcaQrGrant AuthorizedArcaQrGrant?
 
   // Billing fields
@@ -437,8 +464,8 @@ model Order {
   invoiceNumber        Int?
   invoicePointOfSale   Int?
   invoiceIssuedAt      DateTime?
-  fiscalSnapshot      Json?
-  qrDataPolicyVersion Int         @default(1)
+  fiscalSnapshot       Json?
+  qrDataPolicyVersion  Int       @default(1)
 
   cashboxSessionId String?
   cashboxSession   CashboxSession? @relation(fields: [cashboxSessionId], references: [id])
@@ -538,35 +565,39 @@ model StockMovement {
   businessId String
   business   Business @relation(fields: [businessId], references: [id])
 
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
   // Reference for returns or adjustments
   reason String?
 
   @@index([businessId, date])
+  @@index([businessId, branchId, date])
   @@index([productId, date])
 }
 
 model SaleReturn {
-  id     String   @id @default(cuid())
-  date   DateTime @default(now())
-  total  Float    @default(0)
-  reason String?
+  id                    String           @id @default(cuid())
+  date                  DateTime         @default(now())
+  total                 Float            @default(0)
+  reason                String?
   // Legacy/manual returns must remain manual unless explicitly created as a credit note.
-  kind SaleReturnKind @default(MANUAL_RETURN)
-  status SaleReturnStatus @default(PENDING)
-  idempotencyKey String @default(cuid())
-  authorizedAt DateTime?
-  requestedById String?
-  requestedBy User? @relation("SaleReturnRequester", fields: [requestedById], references: [id])
-  creditNoteBillType String?
-  creditNoteAfipType Int?
-  creditNoteCAE String?
-  creditNoteNumber Int?
+  kind                  SaleReturnKind   @default(MANUAL_RETURN)
+  status                SaleReturnStatus @default(PENDING)
+  idempotencyKey        String           @default(cuid())
+  authorizedAt          DateTime?
+  requestedById         String?
+  requestedBy           User?            @relation("SaleReturnRequester", fields: [requestedById], references: [id])
+  creditNoteBillType    String?
+  creditNoteAfipType    Int?
+  creditNoteCAE         String?
+  creditNoteNumber      Int?
   creditNotePointOfSale Int?
-  originalCAE String?
-  originalVoucherType Int?
-  originalNumber Int?
-  originalPointOfSale Int?
-  refundMethod String?
+  originalCAE           String?
+  originalVoucherType   Int?
+  originalNumber        Int?
+  originalPointOfSale   Int?
+  refundMethod          String?
 
   orderId String
   order   Order  @relation(fields: [orderId], references: [id])
@@ -576,10 +607,10 @@ model SaleReturn {
 
   items SaleReturnItem[]
 
-  @@index([businessId, date])
   // Credit-note uniqueness is enforced by a partial PostgreSQL index so that
   // an order can retain multiple ordinary/manual returns.
   @@unique([businessId, idempotencyKey])
+  @@index([businessId, date])
 }
 
 model SaleReturnItem {
@@ -598,12 +629,12 @@ model SaleReturnItem {
 }
 
 model CashMovement {
-  id         String   @id @default(cuid())
-  total      Float    @default(0)
+  id             String   @id @default(cuid())
+  total          Float    @default(0)
   idempotencyKey String?
-  seller     String?
-  paidMethod String?
-  date       DateTime @default(now())
+  seller         String?
+  paidMethod     String?
+  date           DateTime @default(now())
 
   businessId String
   business   Business @relation(fields: [businessId], references: [id])
@@ -636,32 +667,32 @@ enum PaymentVoucherAttemptStatus {
 }
 
 model PaymentVoucher {
-  id                 String              @id @default(cuid())
-  cashMovementId     String              @unique
-  cashMovement       CashMovement        @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
-  businessId         String
-  business           Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  status             PaymentVoucherStatus @default(PENDING)
-  amount             Decimal             @db.Decimal(12, 2)
-  billType           String
-  afipVoucherType    Int?
-  invoiceNumber      Int?
-  invoicePointOfSale Int?
-  cae                String?
-  caeVencimiento     String?
-  qrData             String?             @db.Text
-  issuedAt           DateTime?
-  fiscalSnapshot     Json?
-  observedTotal      Decimal?            @db.Decimal(12, 2)
-  observedCae        String?
-  observedInvoiceNumber Int?
+  id                         String                  @id @default(cuid())
+  cashMovementId             String                  @unique
+  cashMovement               CashMovement            @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
+  businessId                 String
+  business                   Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  status                     PaymentVoucherStatus    @default(PENDING)
+  amount                     Decimal                 @db.Decimal(12, 2)
+  billType                   String
+  afipVoucherType            Int?
+  invoiceNumber              Int?
+  invoicePointOfSale         Int?
+  cae                        String?
+  caeVencimiento             String?
+  qrData                     String?                 @db.Text
+  issuedAt                   DateTime?
+  fiscalSnapshot             Json?
+  observedTotal              Decimal?                @db.Decimal(12, 2)
+  observedCae                String?
+  observedInvoiceNumber      Int?
   observedInvoicePointOfSale Int?
-  observedIssuedAt   DateTime?
-  currentAttempt     Int                 @default(0)
-  lastErrorCode      String?
-  attempts           PaymentVoucherAttempt[]
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  observedIssuedAt           DateTime?
+  currentAttempt             Int                     @default(0)
+  lastErrorCode              String?
+  attempts                   PaymentVoucherAttempt[]
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
 
   @@index([businessId])
   @@index([cashMovementId])
@@ -669,35 +700,35 @@ model PaymentVoucher {
 }
 
 model PaymentVoucherAttempt {
-  id                String                       @id @default(cuid())
-  paymentVoucherId  String
-  paymentVoucher    PaymentVoucher               @relation(fields: [paymentVoucherId], references: [id], onDelete: Restrict)
-  attemptNumber     Int
-  status            PaymentVoucherAttemptStatus
-  billType          String
-  amount            Decimal                      @db.Decimal(12, 2)
+  id                 String                      @id @default(cuid())
+  paymentVoucherId   String
+  paymentVoucher     PaymentVoucher              @relation(fields: [paymentVoucherId], references: [id], onDelete: Restrict)
+  attemptNumber      Int
+  status             PaymentVoucherAttemptStatus
+  billType           String
+  amount             Decimal                     @db.Decimal(12, 2)
   invoicePointOfSale Int
-  recipientSnapshot Json
-  requestDate       DateTime?                    @db.Date
-  startedAt         DateTime                     @default(now())
-  finishedAt        DateTime?
-  safeErrorCode     String?
+  recipientSnapshot  Json
+  requestDate        DateTime?                   @db.Date
+  startedAt          DateTime                    @default(now())
+  finishedAt         DateTime?
+  safeErrorCode      String?
 
   @@unique([paymentVoucherId, attemptNumber])
   @@index([paymentVoucherId, startedAt])
 }
 
 model AuthorizedFiscalSnapshotGrant {
-  id            String   @id @default(cuid())
-  tokenHash     String   @unique
+  id            String    @id @default(cuid())
+  tokenHash     String    @unique
   businessId    String
-  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business      Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   cae           String
   billType      String
   invoiceNumber Int
   pointOfSale   Int
   snapshot      Json
-  createdAt     DateTime @default(now())
+  createdAt     DateTime  @default(now())
   expiresAt     DateTime
   consumedAt    DateTime?
 
@@ -706,28 +737,28 @@ model AuthorizedFiscalSnapshotGrant {
 }
 
 model AuthorizedArcaQrGrant {
-  id                      String   @id @default(cuid())
-  tokenHash               String   @unique
+  id                      String    @id @default(cuid())
+  tokenHash               String    @unique
   businessId              String
-  business                Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business                Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   cae                     String
   billType                String
   afipVoucherType         Int
   invoiceNumber           Int
   pointOfSale             Int
-  fiscalAmount            Decimal  @db.Decimal(12, 2)
+  fiscalAmount            Decimal   @db.Decimal(12, 2)
   issuerCuit              String
-  requestDate             DateTime @db.Date
+  requestDate             DateTime  @db.Date
   recipientIvaCondition   String
   recipientDocumentType   String?
   recipientDocumentNumber String?
   payload                 Json?
-  rawQrData               String?  @db.Text
-  createdAt               DateTime @default(now())
+  rawQrData               String?   @db.Text
+  createdAt               DateTime  @default(now())
   expiresAt               DateTime
   consumedAt              DateTime?
-  orderId                 String?  @unique
-  order                   Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId                 String?   @unique
+  order                   Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   @@index([businessId, cae, consumedAt])
   @@index([expiresAt])
@@ -763,7 +794,7 @@ model ShortcutConfig {
   id         String   @id @default(cuid())
   businessId String
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  key        String   // "F1" | "F2" | "F3"
+  key        String // "F1" | "F2" | "F3"
   productId  String
   product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -784,9 +815,9 @@ model BusinessFeatures {
   hasClientLedger   Boolean @default(false)
   hasMultiCashbox   Boolean @default(false)
   hasSupplierFilter Boolean @default(false)
-  hasBudget        Boolean @default(false)
-  hasNegativeStock Boolean @default(false)
-  hasBranches      Boolean @default(false)
+  hasBudget         Boolean @default(false)
+  hasNegativeStock  Boolean @default(false)
+  hasBranches       Boolean @default(false)
 
   // Operational Limits
   maxUsers    Int @default(1)

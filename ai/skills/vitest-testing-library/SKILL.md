@@ -1,6 +1,6 @@
 ---
 name: vitest-testing-library
-description: Testing best practices using Vitest and React Testing Library. Covers unit tests, component tests, integration tests, mocking, and TDD workflows.
+description: Testing best practices using Vitest and React Testing Library. Covers unit tests, component tests, integration tests, mocking, and applicable test-first development.
 license: MIT
 metadata:
   author: pos-template
@@ -18,7 +18,7 @@ Reference these guidelines when:
 - Fixing failing tests
 - Reviewing test code
 - Setting up testing infrastructure
-- Following TDD workflow
+- Applying test-first development when a clear expected behavior and useful deterministic test exist
 
 ---
 
@@ -275,7 +275,7 @@ it('debounces input', async () => {
 
 ---
 
-## 5. TDD Workflow
+## 5. Test-first development (when applicable)
 
 ### Red-Green-Refactor
 
