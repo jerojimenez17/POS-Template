@@ -42,139 +42,171 @@ const FilterBillPanel = () => {
   }, []);
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-5xl mx-auto mb-6">
-      {/* Sellers Row */}
-      <div className="flex justify-start w-full md:w-1/3">
-        <Select
-          active={true}
-          value={filtersState.Seller.filter}
-          options={sellers}
-          handleChange={(e) => {
-            if (e.target.value === "Seleccionar Vendedor") {
-              disableSeller();
-            } else {
-              seller(e.target.value);
-            }
-          }}
-          id="SellersSelector"
-          defaultValue="Seleccionar Vendedor"
-        />
-      </div>
-
-      {/* Filters Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white dark:bg-gray-800 p-6 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700">
-        
-        {/* Document Types */}
-        <div className="flex flex-col gap-3">
-          <p className="font-semibold text-gray-800 dark:text-gray-200">Tipos Factura</p>
-          <div className="flex flex-col gap-2">
-            <FilterSwitch
-              text="Facturas"
-              handleClick={() => switchFacturaC()}
-              active={filtersState.FacturaC.active}
-            />
-            <FilterSwitch
-              text="Remitos"
-              handleClick={() => switchRemito()}
-              active={filtersState.Remito.active}
-            />
-          </div>
-        </div>
-
-        {/* Date Filters */}
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
+    <section
+      aria-labelledby="sales-filters-heading"
+      className="mb-8 w-full min-w-0"
+    >
+      <h2
+        id="sales-filters-heading"
+        className="mb-4 text-xl font-semibold tracking-tight text-[#142438] dark:text-slate-100"
+      >
+        Filtros de ventas
+      </h2>
+      <search
+        aria-labelledby="sales-filters-heading"
+        className="block min-w-0 border-y border-[#d9e2ea] bg-white dark:border-slate-700 dark:bg-slate-900"
+      >
+        <div className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 p-4 sm:p-6 xl:grid-cols-[minmax(11rem,0.8fr)_minmax(13rem,0.9fr)_minmax(15rem,1fr)_minmax(17rem,1.2fr)]">
+          <div className="min-w-0 border-b border-slate-200 pb-5 dark:border-slate-700 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-6">
             <label
-              className="text-sm font-semibold text-gray-800 dark:text-gray-200"
-              htmlFor="dateStartPicker"
+              className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-200"
+              htmlFor="SellersSelector"
             >
-              Fecha Desde
+              Vendedor
             </label>
-            <div
-              id="dateStartPicker"
-              className="flex items-center gap-2 bg-white dark:bg-gray-700 rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 text-gray-900 dark:text-gray-100 focus-within:ring-2 focus-within:ring-blue-500 transition-shadow w-full"
-            >
-              <DatePicker
-                value={filtersState.startDate.date}
-                locale="es"
-                onChange={(e) => {
-                  startDate(new Date(e.toString()));
+            <div className="min-w-0 rounded-md focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700 dark:focus-within:outline-blue-300 [&_select]:w-full [&_select]:max-w-full [&_select]:min-w-0 [&_select]:text-base dark:[&_select]:border-b-slate-500 dark:[&_select]:bg-slate-900 dark:[&_select]:text-slate-100">
+              <Select
+                active={true}
+                value={filtersState.Seller.filter}
+                options={sellers}
+                handleChange={(e) => {
+                  if (e.target.value === "Seleccionar Vendedor") {
+                    disableSeller();
+                  } else {
+                    seller(e.target.value);
+                  }
                 }}
-                input={true}
-                className="w-full bg-transparent outline-none grow"
+                id="SellersSelector"
+                defaultValue="Seleccionar Vendedor"
               />
-              <CalendarIcon className="text-gray-500 dark:text-gray-400 shrink-0" />
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label
-              className="text-sm font-semibold text-gray-800 dark:text-gray-200"
-              htmlFor="dateEndPicker"
-            >
-              Fecha Hasta
-            </label>
-            <div
-              id="dateEndPicker"
-              className="flex items-center gap-2 bg-white dark:bg-gray-700 rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 text-gray-900 dark:text-gray-100 focus-within:ring-2 focus-within:ring-blue-500 transition-shadow w-full"
-            >
-              <DatePicker
-                locale="es"
-                onChange={(e) => {
-                  endDate(new Date(e.toString()));
-                }}
-                value={new Date(filtersState.endDate.date)}
-                input={true}
-                className="w-full bg-transparent outline-none grow"
+          <fieldset className="min-w-0 border-b border-slate-200 pb-5 dark:border-slate-700 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-6">
+            <legend className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+              Tipo de comprobante
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              <FilterSwitch
+                text="Facturas"
+                handleClick={() => switchFacturaC()}
+                active={filtersState.FacturaC.active}
               />
-              <CalendarIcon className="text-gray-500 dark:text-gray-400 shrink-0" />
+              <FilterSwitch
+                text="Remitos"
+                handleClick={() => switchRemito()}
+                active={filtersState.Remito.active}
+              />
             </div>
-          </div>
-        </div>
+          </fieldset>
 
-        {/* Payment Methods */}
-        <div className="flex flex-col gap-3">
-          <p className="font-semibold text-gray-800 dark:text-gray-200">Medios de Pago</p>
-          <div className="flex flex-wrap gap-2">
-            <FilterSwitch
-              text="Efectivo"
-              handleClick={() => switchEfectivo()}
-              active={filtersState.Efectivo.active}
-            />
-            <FilterSwitch
-              text="Debito"
-              handleClick={() => switchDebito()}
-              active={filtersState.Debito.active}
-            />
-            <FilterSwitch
-              text="Un Pago"
-              handleClick={() => switchUnPago()}
-              active={filtersState.UnPago.active}
-            />
-            <FilterSwitch
-              text="Ahora 3"
-              handleClick={() => switchAhora3()}
-              active={filtersState.Ahora3.active}
-            />
-            <FilterSwitch
-              text="Ahora 6"
-              handleClick={() => switchAhora6()}
-              active={filtersState.Ahora6.active}
-            />
-            <FilterSwitch
-              text="Cuenta DNI"
-              handleClick={() => switchCuentaDNI()}
-              active={filtersState.CuentaDNI.active}
-            />
-            <FilterSwitch
-              text="Transferencia"
-              handleClick={() => switchTransferencia()}
-              active={filtersState.Transferencia.active}
-            />
-          </div>
+          <fieldset className="min-w-0 border-b border-slate-200 pb-5 dark:border-slate-700 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-6">
+            <legend className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+              Rango de fechas
+            </legend>
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="flex min-w-0 flex-col gap-1 rounded-sm focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700 dark:focus-within:outline-blue-300">
+                <label
+                  className="text-sm text-slate-700 dark:text-slate-300"
+                  htmlFor="dateStartPicker"
+                >
+                  Fecha desde
+                </label>
+                <div className="flex min-w-0 items-center gap-2 rounded-md border border-slate-500 bg-white px-3 py-2 text-slate-900 dark:border-slate-500 dark:bg-slate-900 dark:text-slate-100">
+                  <DatePicker
+                    value={filtersState.startDate.date}
+                    locale="es"
+                    onChange={(e) => {
+                      startDate(new Date(e.toString()));
+                    }}
+                    input={true}
+                    inputProps={{
+                      id: "dateStartPicker",
+                      className:
+                        "min-h-11 min-w-0 w-full bg-transparent text-base text-slate-900 outline-none dark:text-slate-100",
+                    }}
+                    className="min-w-0 grow"
+                  />
+                  <span aria-hidden="true">
+                    <CalendarIcon className="shrink-0 text-slate-600 dark:brightness-0 dark:invert" />
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-1 rounded-sm focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700 dark:focus-within:outline-blue-300">
+                <label
+                  className="text-sm text-slate-700 dark:text-slate-300"
+                  htmlFor="dateEndPicker"
+                >
+                  Fecha hasta
+                </label>
+                <div className="flex min-w-0 items-center gap-2 rounded-md border border-slate-500 bg-white px-3 py-2 text-slate-900 dark:border-slate-500 dark:bg-slate-900 dark:text-slate-100">
+                  <DatePicker
+                    locale="es"
+                    onChange={(e) => {
+                      endDate(new Date(e.toString()));
+                    }}
+                    value={new Date(filtersState.endDate.date)}
+                    input={true}
+                    inputProps={{
+                      id: "dateEndPicker",
+                      className:
+                        "min-h-11 min-w-0 w-full bg-transparent text-base text-slate-900 outline-none dark:text-slate-100",
+                    }}
+                    className="min-w-0 grow"
+                  />
+                  <span aria-hidden="true">
+                    <CalendarIcon className="shrink-0 text-slate-600 dark:brightness-0 dark:invert" />
+                  </span>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+              Medios de pago
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              <FilterSwitch
+                text="Efectivo"
+                handleClick={() => switchEfectivo()}
+                active={filtersState.Efectivo.active}
+              />
+              <FilterSwitch
+                text="Debito"
+                handleClick={() => switchDebito()}
+                active={filtersState.Debito.active}
+              />
+              <FilterSwitch
+                text="Un Pago"
+                handleClick={() => switchUnPago()}
+                active={filtersState.UnPago.active}
+              />
+              <FilterSwitch
+                text="Ahora 3"
+                handleClick={() => switchAhora3()}
+                active={filtersState.Ahora3.active}
+              />
+              <FilterSwitch
+                text="Ahora 6"
+                handleClick={() => switchAhora6()}
+                active={filtersState.Ahora6.active}
+              />
+              <FilterSwitch
+                text="Cuenta DNI"
+                handleClick={() => switchCuentaDNI()}
+                active={filtersState.CuentaDNI.active}
+              />
+              <FilterSwitch
+                text="Transferencia"
+                handleClick={() => switchTransferencia()}
+                active={filtersState.Transferencia.active}
+              />
+            </div>
+          </fieldset>
         </div>
-      </div>
-    </div>
+      </search>
+    </section>
   );
 };
 

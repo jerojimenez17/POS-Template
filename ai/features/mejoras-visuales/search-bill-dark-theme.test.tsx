@@ -34,7 +34,9 @@ vi.mock("@/components/Billing/PrintableTable", () => ({ default: () => null }));
 vi.mock("@/lib/pusher-client", () => ({
   pusherClient: { subscribe: vi.fn(() => ({ bind: vi.fn(), unbind: vi.fn() })) },
 }));
-vi.mock("@/actions/sales", () => ({ getSalesAction: vi.fn() }));
+vi.mock("@/actions/sales/get-sales", () => ({
+  getSalesAction: vi.fn().mockResolvedValue({ sales: [], nextCursor: null }),
+}));
 vi.mock("@/lib/utils/bill-type", () => ({ isAFIPAuthorized: vi.fn(() => true) }));
 vi.mock("lucide-react", () => ({
   ChevronLeft: () => <span />, ChevronRight: () => <span />, ChevronDown: () => <span />,
@@ -54,23 +56,31 @@ vi.mock("@/components/ui/select", () => ({
 }));
 
 describe("searchBill: dark theme visual contract", () => {
-  it("uses semantic light/dark surfaces and text for the table summary and pagination", () => {
+  it("uses semantic light/dark surfaces and text for the table summary and pagination", async () => {
     render(<SalesTable sales={[]} nextCursor={null} session={null} />);
 
-    const root = screen.getByText(/Total:/).closest("div.flex");
-    const pagination = screen.getByText(/Filas por página:/).parentElement?.parentElement;
+    const summaryLabel = screen.getByText("Total cargado");
+    const summary = summaryLabel.parentElement;
+    const pageSizeLabel = await screen.findByText(/Filas por página/);
+    const pagination = pageSizeLabel.parentElement?.parentElement;
 
-    expect(root).toHaveClass("text-gray-900", "dark:text-gray-100");
-    expect(root).not.toHaveClass("text-black");
-    expect(screen.getByText(/Total:/)).toHaveClass("text-gray-900", "dark:text-gray-100");
-    expect(pagination).toHaveClass("bg-white", "dark:bg-gray-800");
-    expect(screen.getByText(/Filas por página:/)).toHaveClass("text-gray-700", "dark:text-gray-300");
+    expect(summaryLabel).toHaveClass("text-[#526579]", "dark:text-slate-300");
+    expect(summary?.querySelector("p")).toHaveClass("text-[#142438]", "dark:text-slate-50");
+    expect(summary?.textContent).toContain("$0,00");
+    expect(pagination).toHaveClass("bg-white", "dark:bg-slate-900");
+    expect(pageSizeLabel).toHaveClass("text-slate-700", "dark:text-slate-200");
   });
 
-  it("keeps the empty state and header readable in both themes", () => {
+  it("keeps the empty state and header readable in both themes", async () => {
     render(<SalesTable sales={[]} nextCursor={null} session={null} />);
 
-    expect(screen.getByText("Fecha").parentElement).toHaveClass("text-gray-500", "dark:text-gray-400");
-    expect(screen.getByText(/No se encontraron ventas/)).toHaveClass("text-gray-500", "dark:text-gray-400");
+    const header = screen.getByRole("columnheader", { name: "Venta" }).parentElement;
+    expect(header).toHaveClass("bg-slate-50", "dark:bg-slate-800", "text-slate-700", "dark:text-slate-200");
+
+    const resultsSurface = screen.getByRole("region", { name: "Tabla de resultados de ventas" }).parentElement;
+    expect(resultsSurface).toHaveClass("bg-white", "dark:bg-slate-900");
+
+    const emptyState = (await screen.findByText(/No se encontraron ventas/)).closest("td");
+    expect(emptyState).toHaveClass("text-slate-600", "dark:text-slate-300");
   });
 });
