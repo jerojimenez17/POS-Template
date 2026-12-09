@@ -25,6 +25,8 @@ import { es } from "date-fns/locale";
 import StockActivityModal, { StockActivityItem } from "./StockActivityModal";
 import { pusherClient } from "@/lib/pusher-client";
 import { useBranchContext } from "@/context/BranchContext";
+import { DocumentBreakdownChart, PaymentMethodChart, SalesTrendChart } from "@/components/reports/ReportCharts";
+import type { ReportDocumentTotals, ReportSeriesGranularity, ReportSeriesPoint } from "@/types/report";
 
 export interface PeriodicReportData {
   totalSales: number;
@@ -34,6 +36,8 @@ export interface PeriodicReportData {
   returnCount: number;
   netTotal: number;
   paymentMethods: Record<string, number>;
+  salesSeries: ReportSeriesPoint[];
+  documentTotals: ReportDocumentTotals;
   stockMovementCount: number;
   stockActivity: {
     ins: StockActivityItem[];
@@ -81,7 +85,12 @@ const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
       }
 
       try {
-        const result = await getDailyReportAction(startDate, endDate);
+        const seriesGranularity: ReportSeriesGranularity | undefined = period === "monthly"
+          ? "day"
+          : period === "yearly"
+            ? "month"
+            : undefined;
+        const result = await getDailyReportAction(startDate, endDate, seriesGranularity);
         if (!active) return;
         if (result.success) {
           setReportSnapshot({ key: reportKey, report: result.data as PeriodicReportData });
@@ -239,6 +248,12 @@ const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
             </Card>
           </div>
 
+          <DocumentBreakdownChart totals={report.documentTotals} />
+
+          {period !== "daily" && (
+            <SalesTrendChart period={period} data={report.salesSeries} />
+          )}
+
           <div className="grid gap-4 md:grid-cols-2">
             <Card className="overflow-hidden">
               <CardHeader className="bg-slate-50 dark:bg-slate-800 border-b">
@@ -247,32 +262,45 @@ const PeriodicReport: React.FC<PeriodicReportProps> = ({ period, session }) => {
                   Canales de Pago
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="px-6 py-3">Método</TableHead>
-                      <TableHead className="text-right px-6 py-3">Monto</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {Object.entries(report.paymentMethods).map(([method, amount]: [string, number]) => (
-                      <TableRow key={method}>
-                        <TableCell className="font-medium px-6 py-3 text-slate-600 dark:text-slate-300">{method}</TableCell>
-                        <TableCell className="text-right px-6 py-3 font-semibold text-slate-800 dark:text-slate-100">
-                          ${amount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
-                        </TableCell>
+              <CardContent className={period === "daily" ? "grid gap-4 p-4 xl:grid-cols-2" : "p-0"}>
+                {period === "daily" && (
+                  <div className="min-w-0">
+                    <PaymentMethodChart paymentMethods={report.paymentMethods} />
+                  </div>
+                )}
+                <div
+                  className="min-w-0 overflow-x-auto"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Tabla de canales de pago"
+                >
+                  <Table>
+                    <caption className="sr-only">Importes registrados por método de pago en el período seleccionado.</caption>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead scope="col" className="px-6 py-3">Método</TableHead>
+                        <TableHead scope="col" className="px-6 py-3 text-right">Monto</TableHead>
                       </TableRow>
-                    ))}
-                    {Object.keys(report.paymentMethods).length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={2} className="text-center text-muted-foreground py-6">
-                          No hay ventas registradas en caja
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {Object.entries(report.paymentMethods).map(([method, amount]: [string, number]) => (
+                        <TableRow key={method}>
+                          <TableCell className="px-6 py-3 font-medium text-slate-600 dark:text-slate-300">{method}</TableCell>
+                          <TableCell className="px-6 py-3 text-right font-semibold text-slate-800 dark:text-slate-100">
+                            ${amount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {Object.keys(report.paymentMethods).length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={2} className="py-6 text-center text-muted-foreground">
+                            No hay ventas registradas en caja
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
               </CardContent>
             </Card>
 
