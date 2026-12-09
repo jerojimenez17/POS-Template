@@ -1,24 +1,101 @@
 "use server";
 
+import { eachDayOfInterval, eachMonthOfInterval, format, startOfMonth } from "date-fns";
 import { auth } from "@/auth";
 import type { StockActivityItem } from "@/components/StockActivityModal";
 import { db } from "@/lib/db";
 import { fail } from "@/lib/action-result";
 import { resolveBranchScope } from "@/lib/server/branch-context";
+import { classifySalesDocument, type SalesDocumentClass } from "@/services/sales-document-classification";
+import type { ReportDocumentTotals, ReportSeriesGranularity, ReportSeriesPoint } from "@/types/report";
 
 interface ReportOrder {
+  date: Date;
   total: number;
   discountAmount: number;
   paymentMethod: string | null;
   paymentMethod2: string | null;
   totalMethod2: number | null;
+  billType: string | null;
+  afipVoucherType: number | null;
+  CAE: unknown;
 }
 
 interface ReportReturn {
+  date: Date;
   total: number;
 }
 
-export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
+function buildSalesSeries(
+  orders: ReportOrder[],
+  returns: ReportReturn[],
+  start: Date,
+  end: Date,
+  granularity: ReportSeriesGranularity | undefined,
+): ReportSeriesPoint[] {
+  if ((granularity !== "day" && granularity !== "month") || start > end) return [];
+
+  const intervals = granularity === "day"
+    ? eachDayOfInterval({ start, end })
+    : eachMonthOfInterval({ start: startOfMonth(start), end: startOfMonth(end) });
+  const series = new Map<string, ReportSeriesPoint>();
+
+  for (const interval of intervals) {
+    const period = granularity === "day"
+      ? format(interval, "yyyy-MM-dd")
+      : format(interval, "yyyy-MM");
+    series.set(period, { period, sales: 0, returns: 0 });
+  }
+
+  for (const order of orders) {
+    const period = granularity === "day"
+      ? format(order.date, "yyyy-MM-dd")
+      : format(order.date, "yyyy-MM");
+    const point = series.get(period);
+    if (point) point.sales += order.total;
+  }
+
+  for (const saleReturn of returns) {
+    const period = granularity === "day"
+      ? format(saleReturn.date, "yyyy-MM-dd")
+      : format(saleReturn.date, "yyyy-MM");
+    const point = series.get(period);
+    if (point) point.returns += saleReturn.total;
+  }
+
+  return Array.from(series.values());
+}
+
+function buildDocumentTotals(orders: ReportOrder[]): ReportDocumentTotals {
+  const totals: ReportDocumentTotals = {
+    INVOICE_A: { amount: 0, count: 0 },
+    INVOICE_B: { amount: 0, count: 0 },
+    INVOICE_C: { amount: 0, count: 0 },
+    REMITO: { amount: 0, count: 0 },
+    UNKNOWN: { amount: 0, count: 0 },
+  };
+  const documentTypeMap: Record<SalesDocumentClass, keyof ReportDocumentTotals> = {
+    INVOICE_A: "INVOICE_A",
+    INVOICE_B: "INVOICE_B",
+    INVOICE_C: "INVOICE_C",
+    REMITO: "REMITO",
+    UNKNOWN: "UNKNOWN",
+  };
+
+  for (const order of orders) {
+    const type = documentTypeMap[classifySalesDocument(order as unknown as Record<string, unknown>)];
+    totals[type].amount += order.total;
+    totals[type].count += 1;
+  }
+
+  return totals;
+}
+
+export const getDailyReportAction = async (
+  startDate: Date,
+  endDate?: Date,
+  seriesGranularity?: ReportSeriesGranularity,
+) => {
   const session = await auth();
   const businessId = session?.user?.businessId;
   const userId = session?.user?.id;
@@ -47,7 +124,17 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
           paidStatus: "pago",
           ...(branchScope.scope === "branch" ? { branchId: branchScope.branchId } : {}),
         },
-        include: { items: true },
+        select: {
+          date: true,
+          total: true,
+          discountAmount: true,
+          paymentMethod: true,
+          paymentMethod2: true,
+          totalMethod2: true,
+          billType: true,
+          afipVoucherType: true,
+          CAE: true,
+        },
       }),
       db.saleReturn.findMany({
         where: {
@@ -60,7 +147,7 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
             { kind: "CREDIT_NOTE", status: "AUTHORIZED" },
           ],
         },
-        include: { items: true },
+        select: { date: true, total: true },
       }),
       db.stockMovement.findMany({
         where: {
@@ -75,6 +162,8 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
     const totalSales = orders.reduce((acc: number, o: ReportOrder) => acc + o.total, 0);
     const totalDiscounts = orders.reduce((acc: number, o: ReportOrder) => acc + o.discountAmount, 0);
     const totalReturns = returns.reduce((acc: number, r: ReportReturn) => acc + r.total, 0);
+    const salesSeries = buildSalesSeries(orders, returns, start, end, seriesGranularity);
+    const documentTotals = buildDocumentTotals(orders);
 
     const paymentMethods: Record<string, number> = {};
     orders.forEach((o: ReportOrder) => {
@@ -120,6 +209,8 @@ export const getDailyReportAction = async (startDate: Date, endDate?: Date) => {
         orderCount: orders.length,
         returnCount: returns.length,
         paymentMethods,
+        salesSeries,
+        documentTotals,
         stockMovementCount: stockMovements.length,
         stockActivity: { outs, ins },
       },

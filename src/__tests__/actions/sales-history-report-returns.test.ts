@@ -60,7 +60,7 @@ describe("daily report return kind/status treatment", () => {
   it("fails closed on a direct unauthenticated report call without querying tenant data", async () => {
     authMock.mockResolvedValue(null);
 
-    const result = await getDailyReportAction(windowStart);
+    const result = await getDailyReportAction(windowStart, undefined, "day");
 
     expect(result).toEqual({ error: "No autorizado" });
     expect(orderFindManyMock).not.toHaveBeenCalled();
