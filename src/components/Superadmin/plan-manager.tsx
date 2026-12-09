@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -313,56 +313,66 @@ export function PlanManager({
         </CardContent>
       </Card>
 
-      {selected && (
-        <Card className="border-primary/30 bg-gradient-to-br from-card to-primary/[0.03]">
-          <CardHeader>
+      <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <CardTitle className="flex items-center gap-2">
-                  {selected.name}
-                  {selected.is_custom && <Badge variant="outline">Custom</Badge>}
-                </CardTitle>
-                <CardDescription>{selected.description || "Sin descripción"}</CardDescription>
+                <DialogTitle className="flex items-center gap-2">
+                  {selected?.name}
+                  {selected?.is_custom && <Badge variant="outline">Custom</Badge>}
+                </DialogTitle>
+                <DialogDescription>{selected?.description || "Sin descripción"}</DialogDescription>
               </div>
               <div className="flex gap-2">
-                <Badge variant={selected.is_active ? "default" : "secondary"}>
-                  {selected.is_active ? "Activo" : "Inactivo"}
+                <Badge variant={selected?.is_active ? "default" : "secondary"}>
+                  {selected?.is_active ? "Activo" : "Inactivo"}
                 </Badge>
-                {selected.is_default && <Badge variant="outline">Default</Badge>}
+                {selected?.is_default && <Badge variant="outline">Default</Badge>}
               </div>
             </div>
-          </CardHeader>
-          <CardContent className="grid gap-6 md:grid-cols-2">
-            <div>
-              <h3 className="mb-2 text-sm font-bold">Funcionalidades</h3>
-              <div className="space-y-2 text-sm">
-                {catalog.features.map((feature) => (
-                  <div key={feature.key} className="flex items-center justify-between gap-3">
-                    <span className="text-muted-foreground">{feature.label}</span>
-                    <Badge variant={selected.features?.[feature.key] ? "default" : "secondary"}>
-                      {selected.features?.[feature.key] ? "Incluida" : "No incluida"}
-                    </Badge>
-                  </div>
-                ))}
+          </DialogHeader>
+          {selected && (
+            <div className="grid gap-6 py-2 md:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-sm font-bold">Funcionalidades</h3>
+                <div className="space-y-2 text-sm">
+                  {catalog.features.map((feature) => (
+                    <div key={feature.key} className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{feature.label}</span>
+                      <Badge variant={selected.features?.[feature.key] ? "default" : "secondary"}>
+                        {selected.features?.[feature.key] ? "Incluida" : "No incluida"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div>
-              <h3 className="mb-2 text-sm font-bold">Límites y uso</h3>
-              <div className="space-y-2 text-sm">
-                {catalog.limits.map((limit) => (
-                  <div key={limit.key} className="flex items-center justify-between gap-3">
-                    <span className="text-muted-foreground">{limit.label}</span>
-                    <span className="font-semibold tabular-nums">{String(selected.limits?.[limit.key] ?? "-")}</span>
+              <div>
+                <h3 className="mb-2 text-sm font-bold">Límites y uso</h3>
+                <div className="space-y-2 text-sm">
+                  {catalog.limits.map((limit) => (
+                    <div key={limit.key} className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">{limit.label}</span>
+                      <span className="font-semibold tabular-nums">{String(selected.limits?.[limit.key] ?? "-")}</span>
+                    </div>
+                  ))}
+                  <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                    <Users className="h-4 w-4" /> {selected.users_count} usuarios en {selected.businesses_count} negocios
                   </div>
-                ))}
-                <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <Users className="h-4 w-4" /> {selected.users_count} usuarios en {selected.businesses_count} negocios
                 </div>
               </div>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelected(null)}>Cerrar</Button>
+            {selected && (
+              <Button onClick={() => { const plan = selected; setSelected(null); openEdit(plan); }}>
+                Editar plan
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">

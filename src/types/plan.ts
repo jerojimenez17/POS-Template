@@ -7,6 +7,7 @@ export interface ResolvedFeatures {
   hasSupplierFilter: boolean;
   hasBudget: boolean;
   hasNegativeStock: boolean;
+  hasProductImages: boolean;
   maxUsers: number;
   maxProducts: number;
   maxCashboxes: number;
@@ -14,13 +15,15 @@ export interface ResolvedFeatures {
   dailySalesLimit: number;
   dailyProductsLimit: number;
   dailyClientsLimit: number;
+  dailyRevenueLimit: number;
+  maxProductImages: number;
 }
 
 export interface PlanSeed {
   name: string;
   description?: string;
-  features: Omit<ResolvedFeatures, "plan" | "maxUsers" | "maxProducts" | "maxCashboxes" | "maxClients" | "dailySalesLimit" | "dailyProductsLimit" | "dailyClientsLimit">;
-  limits: Pick<ResolvedFeatures, "maxUsers" | "maxProducts" | "maxCashboxes" | "maxClients" | "dailySalesLimit" | "dailyProductsLimit" | "dailyClientsLimit">;
+  features: Omit<ResolvedFeatures, "plan" | "maxUsers" | "maxProducts" | "maxCashboxes" | "maxClients" | "dailySalesLimit" | "dailyProductsLimit" | "dailyClientsLimit" | "dailyRevenueLimit" | "maxProductImages">;
+  limits: Pick<ResolvedFeatures, "maxUsers" | "maxProducts" | "maxCashboxes" | "maxClients" | "dailySalesLimit" | "dailyProductsLimit" | "dailyClientsLimit" | "dailyRevenueLimit" | "maxProductImages">;
   isDefault?: boolean;
   isActive?: boolean;
   displayOrder?: number;
@@ -38,6 +41,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hasSupplierFilter: false,
       hasBudget: false,
       hasNegativeStock: false,
+      hasProductImages: false,
     },
     limits: {
       maxUsers: 1,
@@ -47,6 +51,8 @@ export const PLAN_SEEDS: PlanSeed[] = [
       dailySalesLimit: 999999,
       dailyProductsLimit: 999999,
       dailyClientsLimit: 999999,
+      dailyRevenueLimit: 999999999,
+      maxProductImages: 3,
     },
     isDefault: true,
     displayOrder: 1,
@@ -62,6 +68,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hasSupplierFilter: true,
       hasBudget: true,
       hasNegativeStock: true,
+      hasProductImages: true,
     },
     limits: {
       maxUsers: 5,
@@ -71,6 +78,8 @@ export const PLAN_SEEDS: PlanSeed[] = [
       dailySalesLimit: 999999,
       dailyProductsLimit: 999999,
       dailyClientsLimit: 999999,
+      dailyRevenueLimit: 999999999,
+      maxProductImages: 10,
     },
     displayOrder: 2,
   },
@@ -85,6 +94,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hasSupplierFilter: true,
       hasBudget: true,
       hasNegativeStock: true,
+      hasProductImages: true,
     },
     limits: {
       maxUsers: 999999,
@@ -94,6 +104,8 @@ export const PLAN_SEEDS: PlanSeed[] = [
       dailySalesLimit: 999999,
       dailyProductsLimit: 999999,
       dailyClientsLimit: 999999,
+      dailyRevenueLimit: 999999999,
+      maxProductImages: 20,
     },
     displayOrder: 3,
   },
@@ -108,6 +120,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hasSupplierFilter: true,
       hasBudget: true,
       hasNegativeStock: true,
+      hasProductImages: true,
     },
     limits: {
       maxUsers: 2,
@@ -117,6 +130,8 @@ export const PLAN_SEEDS: PlanSeed[] = [
       dailySalesLimit: 3,
       dailyProductsLimit: 5,
       dailyClientsLimit: 2,
+      dailyRevenueLimit: 999999999,
+      maxProductImages: 5,
     },
     displayOrder: 0,
   },
@@ -131,6 +146,7 @@ export const PLAN_SEEDS: PlanSeed[] = [
       hasSupplierFilter: true,
       hasBudget: true,
       hasNegativeStock: true,
+      hasProductImages: true,
     },
     limits: {
       maxUsers: 999999,
@@ -140,6 +156,8 @@ export const PLAN_SEEDS: PlanSeed[] = [
       dailySalesLimit: 999999,
       dailyProductsLimit: 999999,
       dailyClientsLimit: 999999,
+      dailyRevenueLimit: 999999999,
+      maxProductImages: 999999,
     },
     displayOrder: 99,
   },

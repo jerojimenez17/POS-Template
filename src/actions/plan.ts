@@ -2,6 +2,7 @@
 
 import { auth } from "@/auth";
 import { apiFetch } from "@/lib/api/client";
+import type { BusinessUsage } from "@/types/usage";
 
 export interface TrialInfo {
   isTrial: boolean;
@@ -30,12 +31,14 @@ type ApiDailyUsage = {
   sales_count: number;
   products_created: number;
   clients_created: number;
+  revenue_total: string;
 };
 
 export interface DailyUsage {
   salesCount: number;
   productsCreated: number;
   clientsCreated: number;
+  revenueTotal: string;
 }
 
 const UNLIMITED_DAILY_LIMIT = 999999;
@@ -47,16 +50,31 @@ export async function getDailyUsageAction(): Promise<DailyUsage> {
       salesCount: usage.sales_count,
       productsCreated: usage.products_created,
       clientsCreated: usage.clients_created,
+      revenueTotal: usage.revenue_total,
     };
   } catch (error) {
     console.error("Error loading daily usage:", error);
-    return { salesCount: 0, productsCreated: 0, clientsCreated: 0 };
+    return {
+      salesCount: 0,
+      productsCreated: 0,
+      clientsCreated: 0,
+      revenueTotal: "0.00",
+    };
   }
 }
 
 function dailyLimit(limits: Record<string, unknown>, key: string): number {
   const value = limits[key];
   return typeof value === "number" ? value : UNLIMITED_DAILY_LIMIT;
+}
+
+export async function getBusinessUsageAction(): Promise<BusinessUsage | null> {
+  try {
+    return await apiFetch<BusinessUsage>("/businesses/me/usage");
+  } catch (error) {
+    console.error("Error loading business usage:", error);
+    return null;
+  }
 }
 
 export async function getTrialInfo(): Promise<TrialInfo | null> {

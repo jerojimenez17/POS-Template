@@ -254,11 +254,57 @@ export const getBusinessAdminsAction = async (businessId: string) => {
 
   try {
     const users = await apiFetch<BusinessAdminUser[]>(
-      `/admin/users?business_id=${encodeURIComponent(businessId)}&limit=500`,
+      `/admin/businesses/${encodeURIComponent(businessId)}/admins`,
     );
     return { success: true as const, data: users };
   } catch (error) {
     console.error("Business admins query failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
     return fail(apiErrorMessage(error, "No se pudieron cargar los administradores"));
+  }
+};
+
+const businessAdminSchema = z.object({
+  name: z.string().trim().min(1, "El nombre es obligatorio").max(100),
+  email: z.string().trim().email("El email no es válido"),
+  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
+});
+
+export const createBusinessAdminAction = async (
+  businessId: string,
+  input: z.infer<typeof businessAdminSchema>,
+) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  const parsed = businessAdminSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Datos inválidos");
+
+  try {
+    const user = await apiFetch<BusinessAdminUser>(
+      `/admin/businesses/${encodeURIComponent(businessId)}/admins`,
+      { method: "POST", json: parsed.data },
+    );
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Administrador creado", data: user };
+  } catch (error) {
+    console.error("Create business admin failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo crear el administrador"));
+  }
+};
+
+export const deactivateBusinessAdminAction = async (businessId: string, userId: string) => {
+  const session = await auth();
+  if (session?.user?.role !== UserRole.SUPER_ADMIN) return fail("No autorizado");
+
+  try {
+    const result = await apiFetch<{ admin_id: string; business_deactivated: boolean }>(
+      `/admin/businesses/${encodeURIComponent(businessId)}/admins/${encodeURIComponent(userId)}/deactivate`,
+      { method: "POST" },
+    );
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
+    return { success: "Administrador dado de baja", businessDeactivated: result.business_deactivated };
+  } catch (error) {
+    console.error("Deactivate business admin failed", { phase: "api", name: error instanceof Error ? error.name : "UnknownError" });
+    return fail(apiErrorMessage(error, "No se pudo dar de baja el administrador"));
   }
 };

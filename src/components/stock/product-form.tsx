@@ -4,6 +4,7 @@ import { ProductSchema } from "@/schemas";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useSession } from "next-auth/react";
 import { z } from "zod";
 import { newProduct } from "../actions/newProduct";
 import { FeatureBlockedModal } from "@/components/ui/feature-blocked-modal";
@@ -76,6 +77,13 @@ interface Props {
 }
 
 const ProductForm = ({ product, onClose }: Props) => {
+  const { data: session } = useSession();
+  const planFeatures = session?.user?.business?.features;
+  const hasProductImages = planFeatures?.hasProductImages === true;
+  const maxProductImages =
+    typeof planFeatures?.maxProductImages === "number"
+      ? planFeatures.maxProductImages
+      : 3;
   const [isPending, startTransition] = useTransition();
   const [uploadMessages, setUploadMessages] = useState<string[]>([]);
   const [errorMessages, setErrorMessages] = useState<string[]>([]);
@@ -96,6 +104,13 @@ const ProductForm = ({ product, onClose }: Props) => {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [existingImages, setExistingImages] = useState<{ id: string; url: string }[]>([]);
   const [imagesToDelete, setImagesToDelete] = useState<string[]>([]);
+  const selectedImageCount =
+    existingImages.filter((img) => !imagesToDelete.includes(img.id)).length +
+    newImages.length;
+  const remainingImageSlots = Math.max(
+    0,
+    maxProductImages - selectedImageCount
+  );
 
   const getInitialValues = (prod?: ProductExtended) => ({
     supplier: prod?.supplierId || prod?.supplier?.id || "",
@@ -363,6 +378,7 @@ const ProductForm = ({ product, onClose }: Props) => {
         onSubmit={form.handleSubmit(onSubmit)}
         className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4"
       >
+        {hasProductImages && (
         <div className="col-span-1 md:col-span-2 space-y-2">
           <FormField
             control={form.control}
@@ -381,15 +397,19 @@ const ProductForm = ({ product, onClose }: Props) => {
                         multiple
                         className="hidden"
                         onChange={(e) => {
-                          const files = e.currentTarget.files;
-                          if (files) {
-                            setNewImages((prev) => [
-                              ...prev,
-                              ...Array.from(files),
-                            ]);
+                          const files = Array.from(e.currentTarget.files ?? []);
+                          if (files.length > remainingImageSlots) {
+                            toast.error(
+                              `Tu plan permite hasta ${maxProductImages} imágenes por producto.`
+                            );
                           }
+                          setNewImages((prev) => [
+                            ...prev,
+                            ...files.slice(0, remainingImageSlots),
+                          ]);
+                          e.currentTarget.value = "";
                         }}
-                        disabled={isPending}
+                        disabled={isPending || remainingImageSlots <= 0}
                       />
                       <div className="flex items-center justify-center w-full h-24 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg hover:border-gray-400 dark:hover:border-gray-500 transition-colors bg-gray-50 dark:bg-gray-800">
                         <div className="text-center">
@@ -398,6 +418,9 @@ const ProductForm = ({ product, onClose }: Props) => {
                           </p>
                           <p className="text-xs text-gray-400 dark:text-gray-500">
                             PNG, JPG hasta 5MB
+                          </p>
+                          <p className="text-xs text-gray-400 dark:text-gray-500">
+                            {selectedImageCount}/{maxProductImages} imágenes
                           </p>
                         </div>
                       </div>
@@ -481,6 +504,7 @@ const ProductForm = ({ product, onClose }: Props) => {
             )}
           />
         </div>
+        )}
         <div className="space-y-2">
           <FormField
             control={form.control}

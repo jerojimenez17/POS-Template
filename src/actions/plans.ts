@@ -24,12 +24,15 @@ export const planInputSchema = z.object({
 export type PlanInput = z.infer<typeof planInputSchema>;
 
 export interface FeatureDefinition {
+  id: string;
   key: string;
   label: string;
   description: string;
   kind: "boolean" | "limit";
   group: string;
   default: unknown;
+  is_active: boolean;
+  display_order: number;
 }
 
 export interface FeatureCatalog {

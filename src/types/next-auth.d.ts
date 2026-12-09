@@ -21,6 +21,7 @@ export type ExtendedUser = DefaultSession["user"] & {
       hasSupplierFilter: boolean;
       hasBudget: boolean;
       hasNegativeStock: boolean;
+      hasProductImages: boolean;
       maxUsers: number;
       maxProducts: number;
       maxCashboxes: number;
@@ -28,6 +29,8 @@ export type ExtendedUser = DefaultSession["user"] & {
       dailySalesLimit: number;
       dailyProductsLimit: number;
       dailyClientsLimit: number;
+      dailyRevenueLimit: number;
+      maxProductImages: number;
     };
   } | null;
 };

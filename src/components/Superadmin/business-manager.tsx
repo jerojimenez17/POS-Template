@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -38,6 +39,8 @@ import {
 } from "@/components/ui/table";
 import {
   createBusinessAction,
+  createBusinessAdminAction,
+  deactivateBusinessAdminAction,
   getBusinessAdminsAction,
   getAllBusinesses,
   saveCustomPlanAction,
@@ -100,6 +103,7 @@ export function BusinessManager({
   const [adminsBusiness, setAdminsBusiness] = useState<BusinessRecord | null>(null);
   const [admins, setAdmins] = useState<BusinessAdminUser[]>([]);
   const [adminsLoading, setAdminsLoading] = useState(false);
+  const [adminForm, setAdminForm] = useState({ name: "", email: "", password: "" });
   const [customFeatures, setCustomFeatures] = useState<Record<string, boolean>>({});
   const [customLimits, setCustomLimits] = useState<Record<string, number>>({});
   const [isPending, startTransition] = useTransition();
@@ -198,6 +202,7 @@ export function BusinessManager({
   const openAdmins = async (business: BusinessRecord) => {
     setAdminsBusiness(business);
     setAdmins([]);
+    setAdminForm({ name: "", email: "", password: "" });
     setAdminsLoading(true);
     const result = await getBusinessAdminsAction(business.id);
     if (result.success) setAdmins(result.data as BusinessAdminUser[]);
@@ -205,7 +210,54 @@ export function BusinessManager({
     setAdminsLoading(false);
   };
 
+  const submitAdmin = () => {
+    if (!adminsBusiness) return;
+    startTransition(async () => {
+      const result = await createBusinessAdminAction(adminsBusiness.id, adminForm);
+      if ("error" in result && result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Administrador creado");
+      setAdminForm({ name: "", email: "", password: "" });
+      const refreshed = await getBusinessAdminsAction(adminsBusiness.id);
+      if (refreshed.success) setAdmins(refreshed.data as BusinessAdminUser[]);
+      await reload();
+      router.refresh();
+    });
+  };
+
+  const deactivateAdmin = (admin: BusinessAdminUser) => {
+    if (!adminsBusiness) return;
+    const activeAdmins = admins.filter((item) => item.status === "ACTIVE").length;
+    const lastAdmin = activeAdmins <= 1;
+    if (!window.confirm(
+      lastAdmin
+        ? "Este es el ?nico administrador. Si lo das de baja, tambi?n se dar? de baja el negocio. ?Continuar?"
+        : `?Dar de baja a ${admin.name || admin.email}?`,
+    )) return;
+
+    startTransition(async () => {
+      const result = await deactivateBusinessAdminAction(adminsBusiness.id, admin.id);
+      if ("error" in result && result.error) {
+        toast.error(result.error);
+        return;
+      }
+      const businessDeactivated = "businessDeactivated" in result && result.businessDeactivated;
+      toast.success(businessDeactivated ? "Administrador y negocio dados de baja" : "Administrador dado de baja");
+      if (businessDeactivated) {
+        setAdminsBusiness(null);
+      } else {
+        const refreshed = await getBusinessAdminsAction(adminsBusiness.id);
+        if (refreshed.success) setAdmins(refreshed.data as BusinessAdminUser[]);
+      }
+      await reload();
+      router.refresh();
+    });
+  };
+
   const openPlan = (business: BusinessRecord) => {
+    setAdminsBusiness(null);
     setPlanBusiness(business);
     const current = plans.find((plan) => plan.name === business.plan_name);
     const isCustom = Boolean(business.plan_name?.toLowerCase().startsWith("custom_"));
@@ -244,6 +296,7 @@ export function BusinessManager({
 
   const toggleStatus = (business: BusinessRecord) => {
     const next = business.account_status === "DESACTIVADO" ? "ACTIVO" : "DESACTIVADO";
+    if (next === "DESACTIVADO" && !window.confirm(`?Dar de baja el negocio ${business.name}?`)) return;
     startTransition(async () => {
       const result = await updateBusinessStatusAction(business.id, next);
       if ("error" in result && result.error) {
@@ -251,6 +304,7 @@ export function BusinessManager({
         return;
       }
       toast.success(next === "ACTIVO" ? "Negocio activado" : "Negocio dado de baja");
+      setAdminsBusiness(null);
       await reload();
       router.refresh();
     });
@@ -315,7 +369,11 @@ export function BusinessManager({
                   </TableCell>
                 </TableRow>
               ) : visible.map((business) => (
-                <TableRow key={business.id}>
+                <TableRow
+                  key={business.id}
+                  className="cursor-pointer hover:bg-muted/40"
+                  onClick={() => void openAdmins(business)}
+                >
                   <TableCell>
                     <div className="font-semibold">{business.name}</div>
                     <div className="text-xs text-muted-foreground">{business.slug}</div>
@@ -339,7 +397,7 @@ export function BusinessManager({
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="flex justify-end gap-1">
+                    <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}>
                       <Button variant="ghost" size="icon" title="Ver administradores" onClick={() => void openAdmins(business)} disabled={isPending || adminsLoading}>
                         <Users className="h-4 w-4" />
                       </Button>
@@ -367,12 +425,32 @@ export function BusinessManager({
       </Card>
 
       <Dialog open={!!adminsBusiness} onOpenChange={(open) => !open && setAdminsBusiness(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Administradores</DialogTitle>
-            <DialogDescription>{adminsBusiness?.name}</DialogDescription>
+            <DialogTitle>{adminsBusiness?.name || "Detalle del negocio"}</DialogTitle>
+            <DialogDescription>
+              {adminsBusiness?.slug} · {adminsBusiness?.plan_name || "Sin plan"} · {adminsBusiness?.account_status}
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-2">
+
+          <div className="grid gap-4 py-2 sm:grid-cols-2">
+            <div className="rounded-lg border border-border p-3 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Plan</p>
+              <p className="mt-1 font-semibold">{adminsBusiness?.plan_name || "Fallback"}</p>
+            </div>
+            <div className="rounded-lg border border-border p-3 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Estado</p>
+              <Badge variant={adminsBusiness?.account_status === "ACTIVO" ? "default" : "secondary"} className="mt-1">
+                {adminsBusiness?.account_status}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold">Administradores</h3>
+              <Badge variant="outline">{admins.filter((admin) => admin.status === "ACTIVE").length} activos</Badge>
+            </div>
             {adminsLoading ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Cargando administradores...</p>
             ) : admins.length === 0 ? (
@@ -383,12 +461,51 @@ export function BusinessManager({
                   <p className="truncate text-sm font-semibold">{admin.name || "Sin nombre"}</p>
                   <p className="truncate text-xs text-muted-foreground">{admin.email || "Sin email"}</p>
                 </div>
-                <Badge variant="outline">{admin.status}</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{admin.status}</Badge>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title={admins.filter((item) => item.status === "ACTIVE").length <= 1 ? "Último administrador: también se dará de baja el negocio" : "Dar de baja administrador"}
+                    onClick={() => deactivateAdmin(admin)}
+                    disabled={isPending || admin.status !== "ACTIVE"}
+                  >
+                    <Power className="h-4 w-4 text-rose-500" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAdminsBusiness(null)}>Cerrar</Button>
+
+          <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+            <h3 className="text-sm font-bold">Agregar administrador</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input placeholder="Nombre" value={adminForm.name} onChange={(event) => setAdminForm({ ...adminForm, name: event.target.value })} disabled={isPending} />
+              <Input type="email" placeholder="Email" value={adminForm.email} onChange={(event) => setAdminForm({ ...adminForm, email: event.target.value })} disabled={isPending} />
+              <Input type="password" placeholder="Contraseña" value={adminForm.password} onChange={(event) => setAdminForm({ ...adminForm, password: event.target.value })} disabled={isPending} />
+              <Button onClick={submitAdmin} disabled={isPending}>Agregar</Button>
+            </div>
+          </div>
+
+          <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => adminsBusiness && openPlan(adminsBusiness)} disabled={isPending}>Cambiar plan</Button>
+              <Button asChild variant="outline">
+                <Link href={`/superadmin/businesses/${adminsBusiness?.id}/arca`}>
+                  <ShieldCheck className="mr-2 h-4 w-4" /> ARCA
+                </Link>
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setAdminsBusiness(null)}>Cerrar</Button>
+              <Button
+                variant={adminsBusiness?.account_status === "DESACTIVADO" ? "default" : "destructive"}
+                onClick={() => adminsBusiness && toggleStatus(adminsBusiness)}
+                disabled={isPending}
+              >
+                {adminsBusiness?.account_status === "DESACTIVADO" ? "Reactivar negocio" : "Dar de baja negocio"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -461,30 +578,19 @@ export function BusinessManager({
             <DialogDescription>{planBusiness?.name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant={planMode === "preset" ? "default" : "outline"}
-                onClick={() => setPlanMode("preset")}
-                disabled={isPending}
-              >
-                Plan existente
-              </Button>
-              <Button
-                type="button"
-                variant={planMode === "custom" ? "default" : "outline"}
-                onClick={() => {
-                  setPlanMode("custom");
-                  if (planBusiness) loadCustomValues(planBusiness);
-                }}
-                disabled={isPending}
-              >
-                Personalizado
-              </Button>
-            </div>
-
-            {planMode === "preset" ? (
-              <div className="space-y-2">
+            <Tabs
+              value={planMode}
+              onValueChange={(value) => {
+                const next = value as "preset" | "custom";
+                setPlanMode(next);
+                if (next === "custom" && planBusiness) loadCustomValues(planBusiness);
+              }}
+            >
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="preset" disabled={isPending}>Plan existente</TabsTrigger>
+                <TabsTrigger value="custom" disabled={isPending}>Personalizado</TabsTrigger>
+              </TabsList>
+              <TabsContent value="preset" className="mt-4 space-y-2">
                 <Label>Plan</Label>
                 <select
                   value={selectedPlanId}
@@ -499,9 +605,8 @@ export function BusinessManager({
                       <option key={plan.id} value={plan.id}>{plan.name}</option>
                     ))}
                 </select>
-              </div>
-            ) : (
-              <div className="space-y-5">
+              </TabsContent>
+              <TabsContent value="custom" className="mt-4 space-y-5">
                 <div>
                   <h3 className="mb-3 text-sm font-bold">Funcionalidades</h3>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -534,13 +639,13 @@ export function BusinessManager({
                     ))}
                   </div>
                 </div>
-              </div>
-            )}
+              </TabsContent>
+            </Tabs>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPlanBusiness(null)} disabled={isPending}>Cancelar</Button>
             <Button onClick={submitPlan} disabled={isPending || (planMode === "preset" && !selectedPlanId)}>
-              {planMode === "custom" ? "Guardar plan custom" : "Asignar plan"}
+              Guardar
             </Button>
           </DialogFooter>
         </DialogContent>

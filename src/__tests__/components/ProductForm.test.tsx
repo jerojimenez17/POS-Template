@@ -4,6 +4,22 @@ import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ProductForm from "@/components/stock/product-form";
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        business: {
+          features: {
+            hasProductImages: true,
+            maxProductImages: 5,
+          },
+        },
+      },
+    },
+    status: "authenticated",
+  }),
+}));
+
 // Mock server actions
 vi.mock("@/actions/categories", () => ({
   getCategories: vi.fn().mockResolvedValue([]),
