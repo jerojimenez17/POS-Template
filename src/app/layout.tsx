@@ -41,6 +41,7 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "@/components/auth/SessionProvider";
 import { WebVitals } from "@/components/WebVitals";
 import { BranchContextProvider } from "@/context/BranchContext";
+import { ApplicationNavigation } from "@/components/ui/ApplicationNavigation";
 
 export default function RootLayout({
   children,
@@ -66,7 +67,7 @@ export default function RootLayout({
                 <div className="min-h-screen bg-slate-100 dark:bg-gray-800">
             <NavigationMenuHeader />
             <PaymentStatusGuard />
-            {children}
+            <ApplicationNavigation>{children}</ApplicationNavigation>
             <WebVitals />
             <Toaster position="bottom-right" />
                 </div>
