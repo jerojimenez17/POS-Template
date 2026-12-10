@@ -6,7 +6,11 @@ import type { StockActivityItem } from "@/components/StockActivityModal";
 import { db } from "@/lib/db";
 import { fail } from "@/lib/action-result";
 import { resolveBranchScope } from "@/lib/server/branch-context";
-import { classifySalesDocument, type SalesDocumentClass } from "@/services/sales-document-classification";
+import {
+  classifySalesDocument,
+  hasValidSalesPresentationCae,
+  type SalesDocumentClass,
+} from "@/services/sales-document-classification";
 import type { ReportDocumentTotals, ReportSeriesGranularity, ReportSeriesPoint } from "@/types/report";
 
 interface ReportOrder {
@@ -66,6 +70,13 @@ function buildSalesSeries(
   return Array.from(series.values());
 }
 
+function classifyReportDocument(order: ReportOrder): SalesDocumentClass {
+  // Match receipt output: a missing/invalid CAE is a Remito, even if a stale
+  // scalar billType still contains the default "Factura B".
+  if (!hasValidSalesPresentationCae(order.CAE)) return "REMITO";
+  return classifySalesDocument(order as unknown as Record<string, unknown>);
+}
+
 function buildDocumentTotals(orders: ReportOrder[]): ReportDocumentTotals {
   const totals: ReportDocumentTotals = {
     INVOICE_A: { amount: 0, count: 0 },
@@ -83,7 +94,7 @@ function buildDocumentTotals(orders: ReportOrder[]): ReportDocumentTotals {
   };
 
   for (const order of orders) {
-    const type = documentTypeMap[classifySalesDocument(order as unknown as Record<string, unknown>)];
+    const type = documentTypeMap[classifyReportDocument(order)];
     totals[type].amount += order.total;
     totals[type].count += 1;
   }

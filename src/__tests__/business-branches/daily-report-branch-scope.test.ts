@@ -168,14 +168,16 @@ describe("daily report branch scope", () => {
     }
   });
 
-  it("breaks paid sales down by fiscal document type without classifying unknowns as remitos", async () => {
+  it("classifies orders without a CAE as remitos, even when their bill type retains the invoice default", async () => {
     const date = new Date(2026, 5, 15, 10);
     vi.mocked(db.order.findMany).mockResolvedValue([
-      { date, total: 100, discountAmount: 0, billType: "Factura A", afipVoucherType: 1, CAE: null },
-      { date, total: 200, discountAmount: 0, billType: "Factura B", afipVoucherType: 6, CAE: null },
-      { date, total: 300, discountAmount: 0, billType: "Factura C", afipVoucherType: 11, CAE: null },
+      { date, total: 100, discountAmount: 0, billType: "Factura A", afipVoucherType: 1, CAE: "11111111111111" },
+      { date, total: 200, discountAmount: 0, billType: "Factura B", afipVoucherType: 6, CAE: "22222222222222" },
+      { date, total: 300, discountAmount: 0, billType: "Factura C", afipVoucherType: 11, CAE: "33333333333333" },
       { date, total: 40, discountAmount: 0, billType: "Remito", afipVoucherType: null, CAE: null },
-      { date, total: 10, discountAmount: 0, billType: null, afipVoucherType: null, CAE: null },
+      { date, total: 10, discountAmount: 0, billType: "Factura B", afipVoucherType: null, CAE: null },
+      { date, total: 25, discountAmount: 0, billType: null, afipVoucherType: null, CAE: null },
+      { date, total: 7, discountAmount: 0, billType: "Factura B", afipVoucherType: 1, CAE: "44444444444444" },
     ] as never);
 
     const result = await getDailyReportAction(date);
@@ -187,8 +189,8 @@ describe("daily report branch scope", () => {
           INVOICE_A: { amount: 100, count: 1 },
           INVOICE_B: { amount: 200, count: 1 },
           INVOICE_C: { amount: 300, count: 1 },
-          REMITO: { amount: 40, count: 1 },
-          UNKNOWN: { amount: 10, count: 1 },
+          REMITO: { amount: 75, count: 3 },
+          UNKNOWN: { amount: 7, count: 1 },
         },
       },
     });
