@@ -39,6 +39,11 @@ import { PaymentVoucherRowActionClient } from "@/components/account-ledger/Payme
 import { PaymentVoucherClientEditDialog, type ClientFiscalData } from "@/components/account-ledger/PaymentVoucherClientEditDialog";
 import { toWholePesos } from "@/lib/money";
 
+// Partial-payment issuance performs two sequential AFIP/ARCA gateway calls
+// (getLastVoucher + createVoucher) after persisting the payment; raise the
+// serverless timeout so production Server Actions are not killed mid-flight.
+export const maxDuration = 60;
+
 const orderDetailSelect = {
   id: true,
   date: true,

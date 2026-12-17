@@ -232,6 +232,7 @@ export async function getVoucherNumberForActor(
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-key": apiKey },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
     });
 
     const bodyText = typeof response.text === "function"

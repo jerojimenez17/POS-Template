@@ -293,11 +293,11 @@ const decodeCursor = (value: string | null | undefined, status: string, search: 
     const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
     if (typeof parsed !== "object" || parsed === null) return null;
     const candidate = parsed as Partial<LedgerCursor>;
-     if (candidate.status !== status || candidate.search !== search ||
-         (candidate.clientName !== null && typeof candidate.clientName !== "string") ||
-        typeof candidate.date !== "string" || Number.isNaN(Date.parse(candidate.date)) ||
-        typeof candidate.id !== "string" || candidate.id.length === 0) return null;
-     return candidate as LedgerCursor;
+    if (candidate.status !== status || candidate.search !== search ||
+      (candidate.clientName !== null && typeof candidate.clientName !== "string") ||
+      typeof candidate.date !== "string" || Number.isNaN(Date.parse(candidate.date)) ||
+      typeof candidate.id !== "string" || candidate.id.length === 0) return null;
+    return candidate as LedgerCursor;
   } catch {
     return null;
   }
@@ -584,9 +584,9 @@ export const registerPayment = async (input: unknown): Promise<ActionResult> => 
       transactionStarted = true;
       diagnosticPhase = "transaction-lock";
       transactionResult = await db.$transaction(async (tx) => {
-      // Serialize payment registrations per tenant/order before reading its
-      // balance. Interpolated values are parameterized by Prisma's SQL tag.
-      await tx.$queryRaw<Array<{ id: string }>>`
+        // Serialize payment registrations per tenant/order before reading its
+        // balance. Interpolated values are parameterized by Prisma's SQL tag.
+        await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "Order"
         WHERE "id" = ${paymentInput.orderId}
@@ -594,147 +594,147 @@ export const registerPayment = async (input: unknown): Promise<ActionResult> => 
         FOR UPDATE
       `;
 
-      // Resolve the durable key while holding the same order lock used for
-      // balance accounting, before reading or validating the balance.
-      diagnosticPhase = "idempotency";
-      const committedReplay = await findExistingPayment(tx as unknown as PaymentIdempotencyLookupClient);
-      if (committedReplay) {
-        transactionCommitAttempted = true;
-        diagnosticPhase = "commit";
-        return { kind: "replay", outcome: committedReplay.outcome };
-      }
-
-      diagnosticPhase = "load-balance";
-      const order = await tx.order.findUnique({
-        where: { id: paymentInput.orderId },
-        include: { client: true, cashMovements: true },
-      });
-      if (!order || (order.businessId && order.businessId !== businessId)) {
-        throw new PaymentRegistrationError("ORDER_NOT_FOUND");
-      }
-
-      const orderTotalPesos = toWholePesos(order.total);
-      if (orderTotalPesos === null) {
-        throw new PaymentRegistrationError("INVALID_BALANCE");
-      }
-
-      const movementPesos = order.cashMovements.map((cashMovement) => toWholePesos(cashMovement.total));
-      if (movementPesos.some((pesos) => pesos === null)) {
-        throw new PaymentRegistrationError("INVALID_BALANCE");
-      }
-
-      let totalPaidBeforePesos = 0;
-      for (const pesos of movementPesos) {
-        if (pesos === null) {
-          throw new PaymentRegistrationError("INVALID_BALANCE");
+        // Resolve the durable key while holding the same order lock used for
+        // balance accounting, before reading or validating the balance.
+        diagnosticPhase = "idempotency";
+        const committedReplay = await findExistingPayment(tx as unknown as PaymentIdempotencyLookupClient);
+        if (committedReplay) {
+          transactionCommitAttempted = true;
+          diagnosticPhase = "commit";
+          return { kind: "replay", outcome: committedReplay.outcome };
         }
-        const nextTotalPaidPesos = totalPaidBeforePesos + pesos;
-        if (!Number.isSafeInteger(nextTotalPaidPesos)) {
-          throw new PaymentRegistrationError("INVALID_BALANCE");
-        }
-        totalPaidBeforePesos = nextTotalPaidPesos;
-      }
 
-      const remainingBeforePesos = orderTotalPesos - totalPaidBeforePesos;
-      if (!Number.isSafeInteger(remainingBeforePesos) || remainingBeforePesos < 0) {
-        throw new PaymentRegistrationError("INVALID_BALANCE");
-      }
-      if (paymentPesos > remainingBeforePesos) {
-        throw new PaymentRegistrationError("OVERPAYMENT");
-      }
-
-      const remainingBalancePesos = remainingBeforePesos - paymentPesos;
-
-      const cashMovementData = {
-        total: paymentPesos,
-        paidMethod: paymentInput.paymentMethod,
-        businessId,
-        idempotencyKey: paymentInput.idempotencyKey,
-        date: new Date(),
-        orderId: paymentInput.orderId,
-      };
-      diagnosticPhase = "movement";
-      const newMovement = await tx.cashMovement.create({ data: cashMovementData });
-
-      diagnosticPhase = "voucher-reservation";
-      if (isRemito) {
-        await tx.paymentVoucher.create({
-          data: {
-            cashMovementId: newMovement.id,
-            businessId,
-            status: "NOT_REQUIRED",
-            amount: paymentPesos,
-            billType: "Remito",
-            afipVoucherType: null,
-            invoiceNumber: null,
-            invoicePointOfSale: null,
-            cae: null,
-            caeVencimiento: null,
-            qrData: null,
-            issuedAt: null,
-            fiscalSnapshot: Prisma.DbNull,
-            currentAttempt: 0,
-          },
+        diagnosticPhase = "load-balance";
+        const order = await tx.order.findUnique({
+          where: { id: paymentInput.orderId },
+          include: { client: true, cashMovements: true },
         });
-      } else {
-        const reservationTime = new Date();
-        const client = order.client;
-        const legacyDocument = client?.cuit?.trim() || "";
-        const fiscalDocumentType = client?.fiscalDocumentType === "CUIT" || client?.fiscalDocumentType === "DNI"
-          ? client.fiscalDocumentType
-          : legacyDocument ? "CUIT" : null;
-        const recipientSnapshot = {
-          name: client?.name?.trim() ?? "",
-          ivaCondition: paymentInput.billType === "Factura B"
-            ? "Consumidor Final"
-            : client?.ivaCondition?.trim() || order.clientIvaCondition?.trim() || "Consumidor Final",
-          documentType: fiscalDocumentType,
-          documentNumber: client?.fiscalDocumentType
-            ? client.fiscalDocumentNumber?.trim() || null
-            : legacyDocument || null,
+        if (!order || (order.businessId && order.businessId !== businessId)) {
+          throw new PaymentRegistrationError("ORDER_NOT_FOUND");
+        }
+
+        const orderTotalPesos = toWholePesos(order.total);
+        if (orderTotalPesos === null) {
+          throw new PaymentRegistrationError("INVALID_BALANCE");
+        }
+
+        const movementPesos = order.cashMovements.map((cashMovement) => toWholePesos(cashMovement.total));
+        if (movementPesos.some((pesos) => pesos === null)) {
+          throw new PaymentRegistrationError("INVALID_BALANCE");
+        }
+
+        let totalPaidBeforePesos = 0;
+        for (const pesos of movementPesos) {
+          if (pesos === null) {
+            throw new PaymentRegistrationError("INVALID_BALANCE");
+          }
+          const nextTotalPaidPesos = totalPaidBeforePesos + pesos;
+          if (!Number.isSafeInteger(nextTotalPaidPesos)) {
+            throw new PaymentRegistrationError("INVALID_BALANCE");
+          }
+          totalPaidBeforePesos = nextTotalPaidPesos;
+        }
+
+        const remainingBeforePesos = orderTotalPesos - totalPaidBeforePesos;
+        if (!Number.isSafeInteger(remainingBeforePesos) || remainingBeforePesos < 0) {
+          throw new PaymentRegistrationError("INVALID_BALANCE");
+        }
+        if (paymentPesos > remainingBeforePesos) {
+          throw new PaymentRegistrationError("OVERPAYMENT");
+        }
+
+        const remainingBalancePesos = remainingBeforePesos - paymentPesos;
+
+        const cashMovementData = {
+          total: paymentPesos,
+          paidMethod: paymentInput.paymentMethod,
+          businessId,
+          idempotencyKey: paymentInput.idempotencyKey,
+          date: new Date(),
+          orderId: paymentInput.orderId,
         };
-        await tx.paymentVoucher.create({
-          data: {
-            cashMovementId: newMovement.id,
-            businessId,
-            status: "PENDING",
-            amount: paymentPesos,
-            billType: paymentInput.billType,
-            afipVoucherType: paymentInput.billType === "Factura A" ? 1 : paymentInput.billType === "Factura B" ? 6 : 11,
-            invoicePointOfSale: paymentInput.ptoVenta as number,
-            currentAttempt: 1,
-            createdAt: reservationTime,
-            updatedAt: reservationTime,
-            attempts: {
-              create: {
-                attemptNumber: 1,
-                status: "PREPARING",
-                billType: paymentInput.billType,
-                amount: paymentPesos,
-                invoicePointOfSale: paymentInput.ptoVenta as number,
-                recipientSnapshot: recipientSnapshot as Prisma.InputJsonObject,
-                startedAt: reservationTime,
+        diagnosticPhase = "movement";
+        const newMovement = await tx.cashMovement.create({ data: cashMovementData });
+
+        diagnosticPhase = "voucher-reservation";
+        if (isRemito) {
+          await tx.paymentVoucher.create({
+            data: {
+              cashMovementId: newMovement.id,
+              businessId,
+              status: "NOT_REQUIRED",
+              amount: paymentPesos,
+              billType: "Remito",
+              afipVoucherType: null,
+              invoiceNumber: null,
+              invoicePointOfSale: null,
+              cae: null,
+              caeVencimiento: null,
+              qrData: null,
+              issuedAt: null,
+              fiscalSnapshot: Prisma.DbNull,
+              currentAttempt: 0,
+            },
+          });
+        } else {
+          const reservationTime = new Date();
+          const client = order.client;
+          const legacyDocument = client?.cuit?.trim() || "";
+          const fiscalDocumentType = client?.fiscalDocumentType === "CUIT" || client?.fiscalDocumentType === "DNI"
+            ? client.fiscalDocumentType
+            : legacyDocument ? "CUIT" : null;
+          const recipientSnapshot = {
+            name: client?.name?.trim() ?? "",
+            ivaCondition: paymentInput.billType === "Factura B"
+              ? "Consumidor Final"
+              : client?.ivaCondition?.trim() || order.clientIvaCondition?.trim() || "Consumidor Final",
+            documentType: fiscalDocumentType,
+            documentNumber: client?.fiscalDocumentType
+              ? client.fiscalDocumentNumber?.trim() || null
+              : legacyDocument || null,
+          };
+          await tx.paymentVoucher.create({
+            data: {
+              cashMovementId: newMovement.id,
+              businessId,
+              status: "PENDING",
+              amount: paymentPesos,
+              billType: paymentInput.billType,
+              afipVoucherType: paymentInput.billType === "Factura A" ? 1 : paymentInput.billType === "Factura B" ? 6 : 11,
+              invoicePointOfSale: paymentInput.ptoVenta as number,
+              currentAttempt: 1,
+              createdAt: reservationTime,
+              updatedAt: reservationTime,
+              attempts: {
+                create: {
+                  attemptNumber: 1,
+                  status: "PREPARING",
+                  billType: paymentInput.billType,
+                  amount: paymentPesos,
+                  invoicePointOfSale: paymentInput.ptoVenta as number,
+                  recipientSnapshot: recipientSnapshot as Prisma.InputJsonObject,
+                  startedAt: reservationTime,
+                },
               },
             },
-          },
-        });
-      }
+          });
+        }
 
-      if (order.clientId) {
-        diagnosticPhase = "client-accounting";
-        await tx.client.update({
-          where: { id: order.clientId },
-          data: { balance: { decrement: paymentPesos } },
-        });
-      }
+        if (order.clientId) {
+          diagnosticPhase = "client-accounting";
+          await tx.client.update({
+            where: { id: order.clientId },
+            data: { balance: { decrement: paymentPesos } },
+          });
+        }
 
-      const newPaidStatus: PaidStatus =
-        remainingBalancePesos === 0 ? "pago" : "inpago";
-      diagnosticPhase = "order-accounting";
-      await tx.order.update({
-        where: { id: paymentInput.orderId },
-        data: { paidStatus: newPaidStatus },
-      });
+        const newPaidStatus: PaidStatus =
+          remainingBalancePesos === 0 ? "pago" : "inpago";
+        diagnosticPhase = "order-accounting";
+        await tx.order.update({
+          where: { id: paymentInput.orderId },
+          data: { paidStatus: newPaidStatus },
+        });
 
         transactionCommitAttempted = true;
         diagnosticPhase = "commit";
@@ -766,9 +766,15 @@ export const registerPayment = async (input: unknown): Promise<ActionResult> => 
     const movement = transactionResult.movement;
 
     try {
-      await pusherServer.trigger(`movements-${businessId}`, "new-movement", movement);
-    } catch (notificationError: unknown) {
-      logPaymentSideEffectFailure("PAYMENT_PUSHER_NOTIFICATION_FAILED", notificationError);
+      after(async () => {
+        try {
+          await pusherServer.trigger(`movements-${businessId}`, "new-movement", movement);
+        } catch (notificationError: unknown) {
+          logPaymentSideEffectFailure("PAYMENT_PUSHER_NOTIFICATION_FAILED", notificationError);
+        }
+      });
+    } catch {
+      // Non-request test environments may not provide a Next.js after() scope.
     }
 
     for (const tag of [CACHE_TAGS.ORDERS, CACHE_TAGS.CLIENTS, CACHE_TAGS.CASHBOX]) {
@@ -1038,20 +1044,20 @@ export const getUnpaidOrders = async (input: GetUnpaidOrdersInput): Promise<Acti
       const continuation: Prisma.OrderWhereInput[] = cursor
         ? cursor.clientName === null
           ? [
-              // ASC puts NULL after every non-NULL client name. Once the
-              // cursor is in that bucket, only NULL names can follow it.
-              { client: null, date: { lt: cursorDate as Date } },
-              { client: null, date: cursorDate as Date, id: { gt: cursor.id } },
-            ]
+            // ASC puts NULL after every non-NULL client name. Once the
+            // cursor is in that bucket, only NULL names can follow it.
+            { client: null, date: { lt: cursorDate as Date } },
+            { client: null, date: cursorDate as Date, id: { gt: cursor.id } },
+          ]
           : [
-              // These branches are the lexicographic expansion of the exact
-              // ORDER BY below: name ASC (NULLS LAST), date DESC, id ASC.
-              // In particular, do not include NULL clients after an empty
-              // name; PostgreSQL treats those as different sort keys.
-              { client: { name: { gt: cursor.clientName } } },
-              { client: { name: cursor.clientName }, date: { lt: cursorDate as Date } },
-              { client: { name: cursor.clientName }, date: cursorDate as Date, id: { gt: cursor.id } },
-            ]
+            // These branches are the lexicographic expansion of the exact
+            // ORDER BY below: name ASC (NULLS LAST), date DESC, id ASC.
+            // In particular, do not include NULL clients after an empty
+            // name; PostgreSQL treats those as different sort keys.
+            { client: { name: { gt: cursor.clientName } } },
+            { client: { name: cursor.clientName }, date: { lt: cursorDate as Date } },
+            { client: { name: cursor.clientName }, date: cursorDate as Date, id: { gt: cursor.id } },
+          ]
         : invalidCursor
           // This redundant, true branch makes the reset explicit while keeping
           // the same predicate shape for callers inspecting the query.
@@ -1089,9 +1095,9 @@ export const getUnpaidOrders = async (input: GetUnpaidOrdersInput): Promise<Acti
       const last = orders[orders.length - 1];
       const nextCursor = hasMore && last
         ? encodeCursor({
-             clientName: last.client ? last.client.name : null,
-             date: last.date.toISOString(), id: last.id, status, search,
-           })
+          clientName: last.client ? last.client.name : null,
+          date: last.date.toISOString(), id: last.id, status, search,
+        })
         : null;
       if (legacyArrayResponse) return { success: true, data: orders };
       return { success: true, data: { orders, nextCursor, hasMore } };
@@ -1334,8 +1340,8 @@ export const updateOrderItem = async (input: z.infer<typeof updateOrderItemSchem
       if (orderItem.orderId !== order.id) throw new Error("Item no encontrado");
       if (order.paidStatus === "pago") throw new Error("No se puede modificar una orden pagado");
 
-      const quantityDiff = validatedInput.quantity !== undefined 
-        ? validatedInput.quantity - orderItem.quantity 
+      const quantityDiff = validatedInput.quantity !== undefined
+        ? validatedInput.quantity - orderItem.quantity
         : 0;
 
       if (quantityDiff > 0 && orderItem.productId) {

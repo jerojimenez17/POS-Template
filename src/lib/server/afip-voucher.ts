@@ -61,6 +61,8 @@ interface PreparedVoucherPayload {
 
 interface PrepareAfipVoucherOptions {
   issuancePurpose?: "standard" | "payment-voucher";
+  /** Skip the extra getLastVoucher Cloud Function roundtrip when the caller relies on createVoucher. */
+  skipPreflightNumberLookup?: boolean;
 }
 
 export interface PreparedAfipVoucher {
@@ -272,7 +274,10 @@ export async function prepareAfipVoucherForActor(
     return { error: "No autorizado", issuanceNotStarted: true };
   }
 
-  const featureResult = await requireFeature("hasAfipBilling", sessionActor);
+  const [featureResult, credentials] = await Promise.all([
+    requireFeature("hasAfipBilling", sessionActor),
+    getArcaCredentialsForBilling(sessionActor.businessId),
+  ]);
   if (!featureResult.success) {
     return { error: featureResult.error, issuanceNotStarted: true };
   }
@@ -283,7 +288,6 @@ export async function prepareAfipVoucherForActor(
     return { error: "No autorizado", issuanceNotStarted: true };
   }
 
-  const credentials = await getArcaCredentialsForBilling(businessId);
   if (credentials.error || !credentials.success) {
     return {
       error: credentials.error || "No se pudieron obtener las credenciales de ARCA",
@@ -347,14 +351,18 @@ export async function prepareAfipVoucherForActor(
     };
   }
 
-  const numberResult: VoucherNumberResult = await getVoucherNumberForActor(
-    ptoVenta,
-    tipoFactura,
-    isCreditNote ? "credit-note" : "invoice",
-    { businessId, role: actor.role },
-  );
-  const error = preflightError(numberResult, ptoVenta, tipoFactura);
-  if (error) return error;
+  let lastVoucherNumber = 0;
+  if (!options.skipPreflightNumberLookup) {
+    const numberResult: VoucherNumberResult = await getVoucherNumberForActor(
+      ptoVenta,
+      tipoFactura,
+      isCreditNote ? "credit-note" : "invoice",
+      { businessId, role: actor.role },
+    );
+    const error = preflightError(numberResult, ptoVenta, tipoFactura);
+    if (error) return error;
+    lastVoucherNumber = numberResult.success as number;
+  }
 
   const accessToken = process.env.AFIP_SDK_ACCESS_TOKEN;
   const internalKey = process.env.INTERNAL_AFIP_API_KEY;
@@ -395,7 +403,7 @@ export async function prepareAfipVoucherForActor(
     ptoVenta,
     tipoFactura,
     isCreditNote,
-    lastVoucherNumber: numberResult.success as number,
+    lastVoucherNumber,
     requestDate: preparedRequestDate,
     createAuthorizedQrGrant: options.issuancePurpose !== "payment-voucher",
   });
@@ -499,7 +507,22 @@ export async function issuePreparedAfipVoucher(
   }
 
   // Recheck authorization and persisted eligibility at the irreversible boundary.
-  const featureResult = await requireFeature("hasAfipBilling", actor);
+  const [featureResult, eligibilityCheck] = await Promise.all([
+    requireFeature("hasAfipBilling", actor),
+    db.business.findUnique({
+      where: { id: businessId },
+      select: {
+        id: true,
+        features: { select: { hasAfipBilling: true } },
+      },
+    })
+      .then((persistedBusiness) => ({
+        ok: true as const,
+        eligible: persistedBusiness?.id === businessId
+          && persistedBusiness.features?.hasAfipBilling === true,
+      }))
+      .catch(() => ({ ok: false as const })),
+  ]);
   if (!featureResult.success) {
     return { error: featureResult.error, issuanceNotStarted: true };
   }
@@ -509,22 +532,11 @@ export async function issuePreparedAfipVoucher(
     return { error: "No autorizado", issuanceNotStarted: true };
   }
 
-  let isPersistedBusinessEligible = false;
-  try {
-    const persistedBusiness = await db.business.findUnique({
-      where: { id: businessId },
-      select: {
-        id: true,
-        features: { select: { hasAfipBilling: true } },
-      },
-    });
-    isPersistedBusinessEligible = persistedBusiness?.id === businessId
-      && persistedBusiness.features?.hasAfipBilling === true;
-  } catch {
+  if (!eligibilityCheck.ok) {
     console.error("Failed to verify persisted AFIP billing eligibility before voucher issuance");
     return { error: "No se pudo validar la habilitación de AFIP/ARCA", issuanceNotStarted: true };
   }
-  if (!isPersistedBusinessEligible) {
+  if (!eligibilityCheck.eligible) {
     return { error: "La facturación AFIP/ARCA no está habilitada para este negocio", issuanceNotStarted: true };
   }
 
@@ -545,6 +557,9 @@ export async function issuePreparedAfipVoucher(
       "Content-Type": "application/json",
       "x-internal-key": payload.internalKey,
     },
+    // Fail cleanly before the 60s serverless limit so callers can transition
+    // dispatched vouchers from ISSUING to UNKNOWN instead of crashing with 504.
+    timeout: 30_000,
   };
 
   // This is the last deterministic transition before the irreversible POST.

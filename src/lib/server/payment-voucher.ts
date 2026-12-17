@@ -564,11 +564,13 @@ export function createPaymentVoucherService(dependencies: PaymentVoucherDependen
     const session = await dependencies.auth();
     const actorBusinessId = session?.user.businessId;
     if (!session?.user.id || !actorBusinessId) throw new Error("No autorizado");
-    const payment = await dependencies.repository.findPayment(cashMovementId, actorBusinessId);
+    const [payment, existing] = await Promise.all([
+      dependencies.repository.findPayment(cashMovementId, actorBusinessId),
+      dependencies.repository.getVoucher(cashMovementId, actorBusinessId),
+    ]);
     if (!payment || payment.businessId !== actorBusinessId || payment.order.businessId !== actorBusinessId) {
       throw new Error("Pago no encontrado");
     }
-    const existing = await dependencies.repository.getVoucher(cashMovementId, actorBusinessId);
     const failUnclaimedPreparation = async (): Promise<void> => {
       if (existing?.status !== "PENDING" || existing.currentAttemptStatus !== "PREPARING"
         || typeof existing.currentAttempt !== "number" || !dependencies.repository.failPreparing) return;
@@ -1351,7 +1353,7 @@ const databaseDependencies: PaymentVoucherDependencies = {
         invoice,
         user as AuthenticatedUserContext,
         requestDate,
-        { issuancePurpose: "payment-voucher" },
+        { issuancePurpose: "payment-voucher", skipPreflightNumberLookup: true },
       );
       return "prepared" in result ? { ok: true, capability: result.prepared } : { ok: false, definite: true };
     },
