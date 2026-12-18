@@ -12,10 +12,20 @@ import {
   Search,
   ShieldCheck,
   Users,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SuperadminPageHeader } from "@/components/Superadmin/superadmin-page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -41,10 +51,9 @@ import {
   getFeatureCatalogAction,
   getPlansAction,
   updatePlanAction,
-  type FeatureCatalog,
-  type PlanInput,
-  type PlanRecord,
 } from "@/actions/plans";
+import type { PlanInput } from "@/schemas/plan-actions";
+import type { FeatureCatalog, PlanRecord } from "@/types/plans";
 
 const emptyPlan = (catalog: FeatureCatalog): PlanInput => ({
   name: "",
@@ -99,6 +108,7 @@ export function PlanManager({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PlanRecord | null>(null);
   const [form, setForm] = useState<PlanInput>(() => emptyPlan(catalog));
+  const [planToDeactivate, setPlanToDeactivate] = useState<PlanRecord | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const visiblePlans = useMemo(() => {
@@ -160,8 +170,9 @@ export function PlanManager({
     });
   };
 
-  const deactivate = (plan: PlanRecord) => {
-    if (!window.confirm(`¿Desactivar el plan ${plan.name}? No se borrará ningún dato.`)) return;
+  const confirmDeactivate = () => {
+    const plan = planToDeactivate;
+    if (!plan) return;
 
     startTransition(async () => {
       const result = await deactivatePlanAction(plan.id);
@@ -170,6 +181,7 @@ export function PlanManager({
         return;
       }
       toast.success("Plan desactivado");
+      setPlanToDeactivate(null);
       setSelected(null);
       await reload();
       router.refresh();
@@ -192,41 +204,38 @@ export function PlanManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administración</p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight">Planes</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Alta, modificación y desactivación. Los planes nunca se eliminan físicamente.
-          </p>
-        </div>
-        <Button onClick={openCreate} disabled={isPending}>
-          <Plus className="mr-2 h-4 w-4" /> Nuevo plan
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative w-full max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar plan por nombre o descripción..."
-            className="pl-9"
-          />
-        </div>
-        <select
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-          className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-        >
-          <option value="ALL">Todos los estados</option>
-          <option value="ACTIVE">Activos</option>
-          <option value="INACTIVE">Inactivos</option>
-        </select>
-      </div>
+      <SuperadminPageHeader
+        title="Planes"
+        description="Alta, modificación y desactivación. Los planes nunca se eliminan físicamente."
+      />
 
       <Card>
+        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar plan por nombre o descripción..."
+                className="pl-9"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[180px]" aria-label="Filtrar planes por estado">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todos los estados</SelectItem>
+                <SelectItem value="ACTIVE">Activos</SelectItem>
+                <SelectItem value="INACTIVE">Inactivos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button onClick={openCreate} disabled={isPending}>
+            <Plus className="mr-2 h-4 w-4" /> Nuevo
+          </Button>
+        </CardHeader>
         <CardContent className="overflow-x-auto p-0">
           <Table>
             <TableHeader>
@@ -297,7 +306,7 @@ export function PlanManager({
                         size="icon"
                         onClick={(event) => {
                           event.stopPropagation();
-                          deactivate(plan);
+                          setPlanToDeactivate(plan);
                         }}
                         disabled={isPending || !plan.is_active || plan.is_default}
                         title={plan.is_default ? "El plan default no se puede desactivar" : "Desactivar plan"}
@@ -314,50 +323,99 @@ export function PlanManager({
       </Card>
 
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <DialogTitle className="flex items-center gap-2">
                   {selected?.name}
-                  {selected?.is_custom && <Badge variant="outline">Custom</Badge>}
+                  {selected?.is_custom && (
+                    <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/30 dark:text-violet-300">
+                      Custom
+                    </Badge>
+                  )}
                 </DialogTitle>
                 <DialogDescription>{selected?.description || "Sin descripción"}</DialogDescription>
               </div>
-              <div className="flex gap-2">
-                <Badge variant={selected?.is_active ? "default" : "secondary"}>
+              <div className="flex flex-wrap gap-2">
+                <Badge
+                  variant="outline"
+                  className={
+                    selected?.is_active
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                      : "border-muted-foreground/30 bg-muted text-muted-foreground"
+                  }
+                >
                   {selected?.is_active ? "Activo" : "Inactivo"}
                 </Badge>
-                {selected?.is_default && <Badge variant="outline">Default</Badge>}
+                {selected?.is_default && (
+                  <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300">
+                    <ShieldCheck className="mr-1 h-3 w-3" /> Default
+                  </Badge>
+                )}
               </div>
             </div>
           </DialogHeader>
           {selected && (
-            <div className="grid gap-6 py-2 md:grid-cols-2">
-              <div>
-                <h3 className="mb-2 text-sm font-bold">Funcionalidades</h3>
-                <div className="space-y-2 text-sm">
-                  {catalog.features.map((feature) => (
-                    <div key={feature.key} className="flex items-center justify-between gap-3">
-                      <span className="text-muted-foreground">{feature.label}</span>
-                      <Badge variant={selected.features?.[feature.key] ? "default" : "secondary"}>
-                        {selected.features?.[feature.key] ? "Incluida" : "No incluida"}
-                      </Badge>
-                    </div>
-                  ))}
+            <div className="space-y-4 py-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900/60 dark:bg-blue-950/30">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-300">Negocios</p>
+                  <p className="mt-1 text-xl font-black text-blue-800 dark:text-blue-200">{selected.businesses_count}</p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-300">Usuarios</p>
+                  <p className="mt-1 text-xl font-black text-emerald-800 dark:text-emerald-200">{selected.users_count}</p>
+                </div>
+                <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-900/60 dark:bg-violet-950/30">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-300">Funciones activas</p>
+                  <p className="mt-1 text-xl font-black text-violet-800 dark:text-violet-200">
+                    {featureCount(selected, catalog)}/{catalog.features.length}
+                  </p>
                 </div>
               </div>
-              <div>
-                <h3 className="mb-2 text-sm font-bold">Límites y uso</h3>
-                <div className="space-y-2 text-sm">
-                  {catalog.limits.map((limit) => (
-                    <div key={limit.key} className="flex items-center justify-between gap-3">
-                      <span className="text-muted-foreground">{limit.label}</span>
-                      <span className="font-semibold tabular-nums">{String(selected.limits?.[limit.key] ?? "-")}</span>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-border p-4">
+                  <h3 className="mb-3 text-sm font-bold">Funcionalidades</h3>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {catalog.features.map((feature) => {
+                      const included = Boolean(selected.features?.[feature.key]);
+                      return (
+                        <div
+                          key={feature.key}
+                          className={
+                            included
+                              ? "flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-2.5 py-2 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                              : "flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-2.5 py-2 text-xs text-muted-foreground"
+                          }
+                        >
+                          {included ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <X className="h-3.5 w-3.5 text-muted-foreground" />
+                          )}
+                          <span>{feature.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-border p-4">
+                  <h3 className="mb-3 text-sm font-bold">Límites</h3>
+                  <div className="space-y-2 text-sm">
+                    {catalog.limits.map((limit) => (
+                      <div key={limit.key} className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-2.5 py-2">
+                        <span className="text-muted-foreground">{limit.label}</span>
+                        <Badge variant="outline" className="font-mono tabular-nums">
+                          {String(selected.limits?.[limit.key] ?? "-")}
+                        </Badge>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                      <Users className="h-4 w-4" /> {selected.users_count} usuarios en {selected.businesses_count} negocios
                     </div>
-                  ))}
-                  <div className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                    <Users className="h-4 w-4" /> {selected.users_count} usuarios en {selected.businesses_count} negocios
                   </div>
                 </div>
               </div>
@@ -367,7 +425,7 @@ export function PlanManager({
             <Button variant="outline" onClick={() => setSelected(null)}>Cerrar</Button>
             {selected && (
               <Button onClick={() => { const plan = selected; setSelected(null); openEdit(plan); }}>
-                Editar plan
+                Editar
               </Button>
             )}
           </DialogFooter>
@@ -475,16 +533,31 @@ export function PlanManager({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isPending}>
+            <Button variant="outline" className="min-w-28" onClick={() => setDialogOpen(false)} disabled={isPending}>
               Cancelar
             </Button>
-            <Button onClick={save} disabled={isPending}>
-              {isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
-              {editing ? "Guardar cambios" : "Crear plan"}
+            <Button onClick={save} disabled={isPending} className="min-w-28">
+              {isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {editing ? "Guardar" : "Crear plan"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!planToDeactivate}
+        onOpenChange={(open) => !open && setPlanToDeactivate(null)}
+        title="Desactivar plan"
+        description={
+          planToDeactivate
+            ? `¿Desactivar el plan ${planToDeactivate.name}? No se borrará ningún dato.`
+            : ""
+        }
+        confirmLabel="Desactivar"
+        destructive
+        pending={isPending}
+        onConfirm={confirmDeactivate}
+      />
     </div>
   );
 }

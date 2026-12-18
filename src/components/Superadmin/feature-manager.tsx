@@ -5,7 +5,16 @@ import { toast } from "sonner";
 import { Edit2, Loader2, Plus, Power, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SuperadminPageHeader } from "@/components/Superadmin/superadmin-page-header";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -30,10 +39,12 @@ import {
   deactivateFeatureAction,
   getFeaturesAction,
   updateFeatureAction,
-  type CreateFeatureInput,
-  type UpdateFeatureInput,
 } from "@/actions/features";
-import type { FeatureDefinition } from "@/actions/plans";
+import type {
+  CreateFeatureInput,
+  UpdateFeatureInput,
+} from "@/schemas/plan-actions";
+import type { FeatureDefinition } from "@/types/plans";
 
 type FeatureForm = {
   key: string;
@@ -75,6 +86,7 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FeatureDefinition | null>(null);
   const [form, setForm] = useState<FeatureForm>(emptyForm);
+  const [featureToDeactivate, setFeatureToDeactivate] = useState<FeatureDefinition | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const visible = useMemo(() => {
@@ -142,8 +154,9 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
     });
   };
 
-  const deactivate = (feature: FeatureDefinition) => {
-    if (!window.confirm(`¿Desactivar la feature ${feature.label}? No se eliminará.`)) return;
+  const confirmDeactivate = () => {
+    const feature = featureToDeactivate;
+    if (!feature) return;
     startTransition(async () => {
       const result = await deactivateFeatureAction(feature.id);
       if ("error" in result && result.error) {
@@ -151,38 +164,40 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
         return;
       }
       toast.success("Feature desactivada");
+      setFeatureToDeactivate(null);
       await reload();
     });
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Administración</p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight">Features</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Catálogo de funcionalidades y límites que se usan al configurar planes.
-          </p>
-        </div>
-        <Button onClick={openCreate} disabled={isPending}>
-          <Plus className="mr-2 h-4 w-4" /> Nueva feature
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative w-full max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por key, label o grupo..." className="pl-9" />
-        </div>
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-md border border-input bg-background px-3 py-2 text-sm">
-          <option value="ALL">Todos los estados</option>
-          <option value="ACTIVE">Activas</option>
-          <option value="INACTIVE">Inactivas</option>
-        </select>
-      </div>
+      <SuperadminPageHeader
+        title="Features"
+        description="Catálogo de funcionalidades y límites que se usan al configurar planes."
+      />
 
       <Card>
+        <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por key, label o grupo..." className="pl-9" />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[180px]" aria-label="Filtrar features por estado">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todos los estados</SelectItem>
+                <SelectItem value="ACTIVE">Activas</SelectItem>
+                <SelectItem value="INACTIVE">Inactivas</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button onClick={openCreate} disabled={isPending}>
+            <Plus className="mr-2 h-4 w-4" /> Nuevo
+          </Button>
+        </CardHeader>
         <CardContent className="overflow-x-auto p-0">
           <Table>
             <TableHeader>
@@ -219,7 +234,7 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
                       <Button variant="ghost" size="icon" onClick={() => openEdit(feature)} disabled={isPending} title="Editar feature">
                         <Edit2 className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" onClick={() => deactivate(feature)} disabled={isPending || !feature.is_active} title="Desactivar feature">
+                      <Button variant="ghost" size="icon" onClick={() => setFeatureToDeactivate(feature)} disabled={isPending || !feature.is_active} title="Desactivar feature">
                         <Power className="h-4 w-4 text-rose-500" />
                       </Button>
                     </div>
@@ -307,6 +322,21 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!featureToDeactivate}
+        onOpenChange={(open) => !open && setFeatureToDeactivate(null)}
+        title="Desactivar feature"
+        description={
+          featureToDeactivate
+            ? `¿Desactivar la feature ${featureToDeactivate.label}? No se eliminará.`
+            : ""
+        }
+        confirmLabel="Desactivar"
+        destructive
+        pending={isPending}
+        onConfirm={confirmDeactivate}
+      />
     </div>
   );
 }

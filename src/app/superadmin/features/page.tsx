@@ -1,7 +1,7 @@
 import { requireSuperAdminPage } from "@/lib/superadmin";
 import { apiFetch } from "@/lib/api/client";
 import { FeatureManager } from "@/components/Superadmin/feature-manager";
-import type { FeatureCatalog, FeatureDefinition } from "@/actions/plans";
+import type { FeatureCatalog, FeatureDefinition } from "@/types/plans";
 
 export default async function FeaturesPage() {
   await requireSuperAdminPage();

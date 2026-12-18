@@ -1,60 +1,12 @@
 "use server";
 
 import { revalidateTag } from "next/cache";
-import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { UserRole } from "@/lib/roles";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-
-const featureSchema = z.record(z.string(), z.boolean());
-
-const limitSchema = z.record(z.string(), z.number().int().min(0));
-
-export const planInputSchema = z.object({
-  name: z.string().trim().min(1, "El nombre es obligatorio").max(50),
-  description: z.string().trim().max(500).optional().or(z.literal("")),
-  features: featureSchema,
-  limits: limitSchema,
-  is_active: z.boolean().default(true),
-  is_default: z.boolean().default(false),
-  display_order: z.number().int().min(0).default(0),
-});
-
-export type PlanInput = z.infer<typeof planInputSchema>;
-
-export interface FeatureDefinition {
-  id: string;
-  key: string;
-  label: string;
-  description: string;
-  kind: "boolean" | "limit";
-  group: string;
-  default: unknown;
-  is_active: boolean;
-  display_order: number;
-}
-
-export interface FeatureCatalog {
-  features: FeatureDefinition[];
-  limits: FeatureDefinition[];
-}
-
-export interface PlanRecord {
-  id: string;
-  name: string;
-  description: string | null;
-  features: Record<string, unknown>;
-  limits: Record<string, unknown>;
-  is_active: boolean;
-  is_default: boolean;
-  is_custom: boolean;
-  businesses_count: number;
-  users_count: number;
-  display_order: number;
-  created_at: string;
-  updated_at: string;
-}
+import { planInputSchema, type PlanInput } from "@/schemas/plan-actions";
+import type { FeatureCatalog, PlanRecord } from "@/types/plans";
 
 export const getPlansAction = async () => {
   const session = await auth();
@@ -127,8 +79,7 @@ export const deactivatePlanAction = async (planId: string) => {
 
   try {
     await apiFetch(`/admin/plans/${encodeURIComponent(planId)}`, {
-      method: "PATCH",
-      json: { is_active: false },
+      method: "DELETE",
     });
     revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
     return { success: "Plan desactivado. No se borró ningún dato." };

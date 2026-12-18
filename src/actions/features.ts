@@ -1,47 +1,17 @@
 "use server";
 
 import { revalidateTag } from "next/cache";
-import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { UserRole } from "@/lib/roles";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
 import { CACHE_TAGS } from "@/lib/cache-tags";
-import type { FeatureCatalog, FeatureDefinition } from "@/actions/plans";
-
-const featureBaseSchema = z.object({
-  label: z.string().trim().min(1, "El label es obligatorio").max(120),
-  description: z.string().trim().min(1, "La descripción es obligatoria").max(500),
-  kind: z.enum(["boolean", "limit"]),
-  group: z.string().trim().min(1, "El grupo es obligatorio").max(80),
-  default: z.union([z.boolean(), z.number().int().min(0)]),
-  is_active: z.boolean().default(true),
-  display_order: z.number().int().min(0).default(0),
-});
-
-export const createFeatureSchema = featureBaseSchema.extend({
-  key: z.string().trim().regex(/^[a-z][a-zA-Z0-9]*$/, "La key debe empezar en minúscula y ser alfanumérica").max(80),
-}).superRefine((value, ctx) => {
-  if (value.kind === "boolean" && typeof value.default !== "boolean") {
-    ctx.addIssue({ code: "custom", path: ["default"], message: "El default debe ser booleano." });
-  }
-  if (value.kind === "limit" && typeof value.default !== "number") {
-    ctx.addIssue({ code: "custom", path: ["default"], message: "El default debe ser numérico." });
-  }
-});
-
-export const updateFeatureSchema = featureBaseSchema.partial().superRefine((value, ctx) => {
-  if (value.kind === undefined) return;
-  if (value.default === undefined) return;
-  if (value.kind === "boolean" && typeof value.default !== "boolean") {
-    ctx.addIssue({ code: "custom", path: ["default"], message: "El default debe ser booleano." });
-  }
-  if (value.kind === "limit" && typeof value.default !== "number") {
-    ctx.addIssue({ code: "custom", path: ["default"], message: "El default debe ser numérico." });
-  }
-});
-
-export type CreateFeatureInput = z.infer<typeof createFeatureSchema>;
-export type UpdateFeatureInput = z.infer<typeof updateFeatureSchema>;
+import {
+  createFeatureSchema,
+  updateFeatureSchema,
+  type CreateFeatureInput,
+  type UpdateFeatureInput,
+} from "@/schemas/plan-actions";
+import type { FeatureCatalog, FeatureDefinition } from "@/types/plans";
 
 export const getFeaturesAction = async (includeInactive = true) => {
   const session = await auth();

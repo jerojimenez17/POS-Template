@@ -109,8 +109,7 @@ describe("superadmin plan actions", () => {
     const result = await deactivatePlanAction("plan-1");
 
     expect(apiFetch).toHaveBeenCalledWith("/admin/plans/plan-1", {
-      method: "PATCH",
-      json: { is_active: false },
+      method: "DELETE",
     });
     expect(result).toMatchObject({ success: "Plan desactivado. No se borró ningún dato." });
   });

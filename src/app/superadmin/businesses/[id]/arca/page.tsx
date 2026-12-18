@@ -13,12 +13,18 @@ interface ArcaPageProps {
   params: Promise<{
     id: string;
   }>;
+  searchParams?: Promise<{ from?: string }>;
 }
 
-export default async function ArcaPage({ params }: ArcaPageProps) {
+export default async function ArcaPage({ params, searchParams }: ArcaPageProps) {
   await requireSuperAdminPage();
 
   const { id } = await params;
+  const { from } = (await searchParams) ?? {};
+  const backHref =
+    from === "admins"
+      ? `/superadmin/businesses?open=${encodeURIComponent(id)}`
+      : "/superadmin/businesses";
   const [data, businessInfo] = await Promise.all([
     getBusinessArcaData(id),
     apiFetch<{ name: string; slug: string }>(`/admin/businesses/${encodeURIComponent(id)}`).catch(() => null),
@@ -29,7 +35,7 @@ export default async function ArcaPage({ params }: ArcaPageProps) {
       <div className="flex flex-col items-center justify-center h-full space-y-4">
         <p className="text-destructive font-semibold">{data.error || "Datos no encontrados"}</p>
         <Button asChild variant="outline">
-          <Link href="/superadmin/businesses">
+          <Link href={backHref}>
             <ChevronLeft className="w-4 h-4 mr-2" />
             Volver a Negocios
           </Link>
@@ -56,7 +62,7 @@ export default async function ArcaPage({ params }: ArcaPageProps) {
       <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Button asChild variant="ghost" size="icon" title="Volver a negocios">
-            <Link href="/superadmin/businesses">
+            <Link href={backHref}>
               <ChevronLeft className="h-5 w-5" />
             </Link>
           </Button>

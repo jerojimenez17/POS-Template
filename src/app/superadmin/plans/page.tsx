@@ -1,7 +1,7 @@
 import { requireSuperAdminPage } from "@/lib/superadmin";
 import { apiFetch } from "@/lib/api/client";
 import { PlanManager } from "@/components/Superadmin/plan-manager";
-import type { FeatureCatalog, PlanRecord } from "@/actions/plans";
+import type { FeatureCatalog, PlanRecord } from "@/types/plans";
 
 export default async function PlansPage() {
   await requireSuperAdminPage();

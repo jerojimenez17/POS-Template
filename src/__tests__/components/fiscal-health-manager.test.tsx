@@ -104,11 +104,11 @@ describe("FiscalHealthManager", () => {
     expect(screen.getByText("Negocio OK")).toBeInTheDocument();
     expect(screen.getByText("Negocio Crítico")).toBeInTheDocument();
     expect(screen.getByText("Negocio Sin Datos")).toBeInTheDocument();
-    expect(screen.getAllByText("OK").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("Crítico").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("Sin datos").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("OK")).toHaveLength(1);
+    expect(screen.getAllByText("Crítico")).toHaveLength(1);
+    expect(screen.getAllByText("Sin datos")).toHaveLength(1);
     expect(screen.getByText("FISCAL_TIMEOUT")).toBeInTheDocument();
-    expect(screen.getAllByText("Ver detalle")).toHaveLength(3);
+    expect(screen.getAllByLabelText(/Abrir detalle fiscal de/)).toHaveLength(3);
   });
 
   it("renders an error banner and retry action", () => {
@@ -141,7 +141,7 @@ describe("FiscalHealthManager", () => {
       });
 
     render(<FiscalHealthManager initialData={page} />);
-    fireEvent.click(screen.getAllByText("Ver detalle")[1]);
+    fireEvent.click(screen.getAllByLabelText(/Abrir detalle fiscal de/)[1]);
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/30 emisiones · página 1 de 2/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Siguiente" }));
