@@ -186,6 +186,27 @@ describe("PrintableTable Component", () => {
       expect(screen.getByText("Product 1")).toBeTruthy();
       expect(screen.getByText("Product 2")).toBeTruthy();
     });
+
+    it("should render products in the order they were added", () => {
+      const products = [
+        createMockProduct({ id: "1", description: "Z Product" }),
+        createMockProduct({ id: "2", description: "A Product" }),
+      ];
+
+      renderWithContext(
+        <PrintableTable
+          printTrigger={0}
+          className=""
+          handleClose={vi.fn()}
+          session={mockSession as never}
+          externalState={createMockBillState({ products })}
+        />
+      );
+
+      const rows = screen.getByText("Producto").closest("table")?.querySelectorAll("tbody tr");
+      expect(Array.from(rows ?? []).map((row) => row.querySelector("td > .font-medium")?.textContent?.trim()))
+        .toEqual(["Z Product", "A Product"]);
+    });
   });
 
   describe("CA-02: Print function is called when trigger is activated", () => {
