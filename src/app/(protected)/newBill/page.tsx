@@ -39,10 +39,20 @@ const NewBillPage = async () => {
   }
 
   const qzTrayEnabled = "qzTray" in printSettings ? printSettings.qzTray : false;
+  const draftStorageKey = session?.user?.id && session.user.businessId
+    ? `newBill:draft:v1:${session.user.businessId}:${session.user.id}`
+    : undefined;
+
   return (
     <Suspense fallback={<Spinner />}>
       <div className="min-h-screen bg-slate-50 dark:bg-gray-900 pb-20">
-          <BillProvider initialBillType={initialBillType} defaultPtoVenta={ptoVentas[0]} qzTrayEnabled={qzTrayEnabled}>
+          <BillProvider
+            key={draftStorageKey ?? "anonymous"}
+            initialBillType={initialBillType}
+            defaultPtoVenta={ptoVentas[0]}
+            qzTrayEnabled={qzTrayEnabled}
+            draftStorageKey={draftStorageKey}
+          >
           {/* Header Section */}
           <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
             <div className="max-w-7xl mx-auto flex items-center justify-between">

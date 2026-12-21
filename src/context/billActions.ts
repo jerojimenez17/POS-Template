@@ -27,4 +27,5 @@ export type BillAction =
   | { type: "ptoVenta"; payload: number }
   | { type: "CAE"; payload: CAE }
   | { type: "setState"; payload: BillState }
+  | { type: "restoreProducts"; payload: Product[] }
   | { type: "updateSalePrice"; payload: { id: string; salePrice: number } };

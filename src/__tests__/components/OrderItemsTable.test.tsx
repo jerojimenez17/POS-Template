@@ -35,6 +35,7 @@ describe("R1: OrderItemsTable - Display items grouped by addedAt date", () => {
       id: "item-1",
       productId: "prod-1",
       description: "Product A",
+      code: "CODE-A",
       price: 100,
       quantity: 2,
       subTotal: 200,
@@ -72,8 +73,9 @@ describe("R1: OrderItemsTable - Display items grouped by addedAt date", () => {
       />
     );
 
-    expect(screen.queryByText("Product A")).toBeTruthy();
+    expect(screen.getAllByText("Product A")).toHaveLength(2);
     expect(screen.queryByText("Product B")).toBeTruthy();
+    expect(screen.queryByText("CODE-A")).toBeTruthy();
   });
 
   it("should group items by addedAt date", () => {

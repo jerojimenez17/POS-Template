@@ -9,6 +9,7 @@ import type { BillAction } from "./billActions";
 import { normalizeBillType } from "@/utils/billing";
 import BillTypes from "@/models/billType";
 import { getBillRowId } from "@/utils/bill-row";
+import { parseBillDraftProducts, serializeBillDraftProducts } from "@/utils/bill-draft-storage";
 
 const INITIAL_STATE: BillState = {
   twoMethods: false,
@@ -36,9 +37,16 @@ interface props {
   initialBillType?: string;
   defaultPtoVenta?: number;
   qzTrayEnabled?: boolean;
+  draftStorageKey?: string;
 }
 
-const BillProvider = ({ children, initialBillType, defaultPtoVenta, qzTrayEnabled = false }: props) => {
+const BillProvider = ({
+  children,
+  initialBillType,
+  defaultPtoVenta,
+  qzTrayEnabled = false,
+  draftStorageKey,
+}: props) => {
   // /newBill supplies the business-derived type explicitly. Standalone and
   // unknown paths use the new-sale Factura B fallback.
   const effectiveInitialBillType = normalizeBillType(initialBillType, BillTypes.B);
@@ -47,6 +55,7 @@ const BillProvider = ({ children, initialBillType, defaultPtoVenta, qzTrayEnable
     billType: effectiveInitialBillType,
   });
   const [BillState, reducerDispatch] = useReducer(BillReducer, undefined, getInitialState);
+  const [restoredDraftKey, setRestoredDraftKey] = React.useState<string | null>(null);
   const dispatch = (action: BillAction) => {
     if (action.type === "removeAll" && action.defaultBillType === undefined) {
       reducerDispatch({ ...action, defaultBillType: effectiveInitialBillType, defaultPtoVenta });
@@ -54,6 +63,45 @@ const BillProvider = ({ children, initialBillType, defaultPtoVenta, qzTrayEnable
     }
     reducerDispatch(action);
   };
+
+  useEffect(() => {
+    if (!draftStorageKey) return;
+
+    try {
+      const serializedDraft = window.sessionStorage.getItem(draftStorageKey);
+      if (serializedDraft) {
+        const products = parseBillDraftProducts(serializedDraft);
+        if (products && products.length > 0) {
+          reducerDispatch({ type: "restoreProducts", payload: products });
+        } else {
+          window.sessionStorage.removeItem(draftStorageKey);
+        }
+      }
+    } catch (error) {
+      console.warn("Unable to restore the current bill draft:", error);
+    } finally {
+      // Mark the external storage read complete before the save effect runs.
+      setRestoredDraftKey(draftStorageKey);
+    }
+  }, [draftStorageKey, reducerDispatch]);
+
+  useEffect(() => {
+    if (!draftStorageKey || restoredDraftKey !== draftStorageKey) return;
+
+    try {
+      if (BillState.products.length === 0) {
+        window.sessionStorage.removeItem(draftStorageKey);
+      } else {
+        window.sessionStorage.setItem(
+          draftStorageKey,
+          serializeBillDraftProducts(BillState.products)
+        );
+      }
+    } catch (error) {
+      console.warn("Unable to save the current bill draft:", error);
+    }
+  }, [BillState.products, draftStorageKey, restoredDraftKey]);
+
   const [printMode, setPrintMode] = React.useState<PrintMode>("thermal");
   const [qzTrayActive, setQzTrayActive] = React.useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -72,7 +120,7 @@ const BillProvider = ({ children, initialBillType, defaultPtoVenta, qzTrayEnable
   };
 
   useEffect(() => {
-    dispatch({ type: "date", payload: new Date() });
+    reducerDispatch({ type: "date", payload: new Date() });
   }, []);
 
   const addItem = (product: Product) => {
