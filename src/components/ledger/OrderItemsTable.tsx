@@ -10,6 +10,7 @@ interface OrderItem {
   id: string;
   productId?: string;
   description: string;
+  code?: string | null;
   price: number;
   quantity: number;
   subTotal: number;
@@ -115,7 +116,12 @@ export default function OrderItemsTable({
                 <tbody>
                   {dateItems.map((item: OrderItem) => (
                     <tr key={item.id} className="border-t">
-                      <td className="p-3">{item.description}</td>
+                      <td className="p-3">
+                        <div>{item.description}</div>
+                        {item.code && (
+                          <div className="text-xs text-muted-foreground">{item.code}</div>
+                        )}
+                      </td>
                       <td className="p-3 text-right">
                         {isEditable ? (
                           <div className="flex items-center justify-end gap-1">

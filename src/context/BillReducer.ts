@@ -263,6 +263,21 @@ export const BillReducer = (
         typeDocument: action.payload.typeDocument,
       };
     }
+    case "restoreProducts": {
+      const rawTotal = action.payload.reduce(
+        (sum, product) => sum + product.salePrice * product.amount,
+        0
+      );
+      const total = Math.round(rawTotal);
+      return {
+        ...state,
+        products: action.payload,
+        total,
+        totalWithDiscount: state.discount > 0
+          ? Math.round(rawTotal * (1 - state.discount / 100))
+          : total,
+      };
+    }
     case "updateSalePrice": {
       const productExists = state.products.some(
         (product) => getBillRowId(product) === action.payload.id
