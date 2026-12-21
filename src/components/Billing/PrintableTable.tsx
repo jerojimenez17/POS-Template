@@ -58,12 +58,6 @@ const defaultBillState: BillState = {
   twoMethods: false,
 };
 
-const sortByDescription = (a: Product, b: Product) => {
-  if (a.description < b.description) return -1;
-  if (a.description > b.description) return 1;
-  return 0;
-};
-
 const PrintableTable = ({
   printTrigger,
   session,
@@ -335,11 +329,6 @@ const PrintableTable = ({
     dispatch({ type: "changeUnit", payload: { ...product, amount: newAmount } });
   };
 
-  const sortedProducts = useMemo(
-    () => [...effectiveState.products].sort(sortByDescription),
-    [effectiveState.products]
-  );
-
   const totals = useMemo(() => {
     const subtotal = Math.round(effectiveState.products.reduce((sum, p) => sum + p.salePrice * p.amount, 0));
     const discountAmount = effectiveState.discount > 0 ? Math.round(subtotal * (effectiveState.discount / 100)) : 0;
@@ -440,7 +429,7 @@ const PrintableTable = ({
               </tr>
             </thead>
             <tbody>
-              {sortedProducts.map((product) => (
+              {effectiveState.products.map((product) => (
                 <tr
                   key={getBillRowId(product)}
                   className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors"
@@ -512,7 +501,7 @@ const PrintableTable = ({
                   </td>
                 </tr>
               ))}
-              {sortedProducts.length === 0 && (
+              {effectiveState.products.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-12 text-center text-gray-400">
                     <div className="flex flex-col items-center gap-2">
