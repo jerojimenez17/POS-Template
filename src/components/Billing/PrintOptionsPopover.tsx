@@ -11,11 +11,12 @@ import { Button } from "@/components/ui/button";
 import BillState from "@/models/BillState";
 import { Session } from "next-auth";
 import { getBusinessBillingInfoAction } from "@/actions/business";
-import { printThermalReceipt, exportToPDF, type ThermalReceiptData, buildPDFHTML, PDF_STYLES } from "@/lib/print";
+import { openPrintWindow, printThermalReceipt, exportToPDF, type ThermalReceiptData, buildPDFHTML, PDF_STYLES } from "@/lib/print";
 import QRCode from "qrcode";
 import { getBillTypeDisplay } from "@/lib/utils/bill-type";
 import { formatLocalDate } from "@/utils/date";
 import { buildReceiptBusinessInfo, type ReceiptBusinessInfo } from "@/lib/print/receipt-data";
+import { toast } from "sonner";
 import {
   repairOrphanedQrGrantAction,
   resolveOrderQrPrintDtoAction,
@@ -116,61 +117,73 @@ export default function PrintOptionsPopover({
   });
 
   const handlePrintThermal = async () => {
-    const [info, qrValue] = await Promise.all([
-      hasCAE ? getBusinessBillingInfoAction() : Promise.resolve(null),
-      resolvePersistedQr(),
-    ]);
-    const receiptData = getPrintData(info, qrValue);
-    await printThermalReceipt(receiptData, qzTrayEnabled);
+    const targetWindow = openPrintWindow("Preparando impresión", "Preparando comprobante térmico...");
+    try {
+      const [info, qrValue] = await Promise.all([
+        hasCAE ? getBusinessBillingInfoAction() : Promise.resolve(null),
+        resolvePersistedQr(),
+      ]);
+      const receiptData = getPrintData(info, qrValue);
+      const printed = await printThermalReceipt(receiptData, qzTrayEnabled, targetWindow);
+      if (!printed) {
+        targetWindow?.close();
+        toast.error("Chrome bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio e intentá nuevamente.");
+      }
+    } catch (error) {
+      targetWindow?.close();
+      toast.error("No se pudo preparar la impresión térmica.");
+      console.error("Thermal receipt print failed", error);
+    }
   };
 
   const handlePrintPDF = async () => {
-    const targetWin = window.open("", "_blank");
-    if (targetWin) {
-      targetWin.document.write("<html><head><title>Generando PDF...</title></head><body style='font-family:sans-serif; text-align:center; padding-top: 50px;'><h2>Generando comprobante, por favor espere...</h2></body></html>");
-    }
-
-    const [info, qrValue] = await Promise.all([
-      hasCAE ? getBusinessBillingInfoAction() : Promise.resolve(null),
-      resolvePersistedQr(),
-    ]);
-    const receiptData = getPrintData(info, qrValue);
-    const qrSvgDataUrl = await createQrImage(qrValue);
-    if (qrValue) {
-      reportQrRendererOutcome("pdf", qrSvgDataUrl ? "generated" : "failed");
-    }
-    const content = document.createElement("div");
-    content.innerHTML = buildPDFHTML(receiptData, {
-      invoiceNumber: sale.CAE?.nroComprobante,
-      pointOfSale: sale.ptoVenta ?? sale.CAE?.ptoVenta,
-      qrSvgDataUrl: qrSvgDataUrl,
-    });
-    
-    const styleEl = document.createElement("style");
-    styleEl.textContent = PDF_STYLES;
-    content.insertBefore(styleEl, content.firstChild);
-
-    document.body.appendChild(content);
+    const targetWindow = openPrintWindow("Generando PDF", "Generando comprobante, por favor espere...");
+    let content: HTMLDivElement | null = null;
     try {
+      const [info, qrValue] = await Promise.all([
+        hasCAE ? getBusinessBillingInfoAction() : Promise.resolve(null),
+        resolvePersistedQr(),
+      ]);
+      const receiptData = getPrintData(info, qrValue);
+      const qrSvgDataUrl = await createQrImage(qrValue);
+      if (qrValue) {
+        reportQrRendererOutcome("pdf", qrSvgDataUrl ? "generated" : "failed");
+      }
+      content = document.createElement("div");
+      content.innerHTML = buildPDFHTML(receiptData, {
+        invoiceNumber: sale.CAE?.nroComprobante,
+        pointOfSale: sale.ptoVenta ?? sale.CAE?.ptoVenta,
+        qrSvgDataUrl,
+      });
+
+      const styleEl = document.createElement("style");
+      styleEl.textContent = PDF_STYLES;
+      content.insertBefore(styleEl, content.firstChild);
+      document.body.appendChild(content);
+
       const filename = hasCAE 
         ? `Factura_${sale.CAE?.nroComprobante || "000000000000"}`
         : `Comprobante_${sale.id || Date.now()}`;
       
-      await exportToPDF(content as HTMLElement, {
+      const result = await exportToPDF(content, {
         documentTitle: filename,
         format: "a4",
         orientation: "portrait",
         margin: 10,
         filename: filename,
-        targetWindow: targetWin,
+        targetWindow,
       });
+      if (result === "downloaded") {
+        toast.info("Chrome bloqueó la ventana; el PDF se descargó. Abrilo para imprimirlo.");
+      }
       reportQrRendererOutcome("pdf", "submitted");
-    } catch {
+    } catch (error) {
       reportQrRendererOutcome("pdf", "failed");
-      if (targetWin) targetWin.close();
-      console.error("PDF Export error");
+      targetWindow?.close();
+      toast.error("No se pudo generar el PDF.");
+      console.error("PDF Export error", error);
     } finally {
-      document.body.removeChild(content);
+      content?.remove();
     }
   };
 

@@ -11,6 +11,8 @@ export interface PrintOptions {
   targetWindow?: Window | null;
 }
 
+export type PDFExportResult = "opened" | "downloaded";
+
 const DEFAULT_OPTIONS: Required<PrintOptions> = {
   documentTitle: "document",
   pageStyle: "",
@@ -88,7 +90,7 @@ export async function captureElement(
 export async function exportToPDF(
   element: HTMLElement,
   options: PrintOptions = {}
-): Promise<void> {
+): Promise<PDFExportResult> {
   const mergedOptions = { ...DEFAULT_OPTIONS, ...options };
   const {
     documentTitle,
@@ -153,6 +155,7 @@ export async function exportToPDF(
         console.warn("Auto-print failed, user can still print manually", e);
       }
     };
+    return "opened";
   } else {
     // If popup is blocked, we have to fallback to download or inform the user
     // Since the user asked specifically "not to save/guarde", 
@@ -160,6 +163,7 @@ export async function exportToPDF(
     // or just fallback to download as last resort but with a warning.
     console.warn("Popup blocked. Falling back to download.");
     downloadPDF(pdf, mergedOptions.filename || "document");
+    return "downloaded";
   }
 }
 

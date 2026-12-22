@@ -1,6 +1,7 @@
 export {
   printElement,
   printThermalReceipt,
+  openPrintWindow,
   generateThermalReceipt,
   ESCPOS,
   type BrowserPrintOptions,
@@ -13,6 +14,7 @@ export {
   downloadPDF,
   downloadElementAsPDF,
   captureElement,
+  type PDFExportResult,
 } from "./PDFExport";
 
 export {

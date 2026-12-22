@@ -376,15 +376,44 @@ function escapeThermalHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-async function tryFallbackHTMLPrint(data: ThermalReceiptData, qrDataUrl: string | null): Promise<boolean> {
+export function openPrintWindow(title: string, message: string): Window | null {
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    return null;
+  }
+
+  const printDocument = printWindow.document;
+  printDocument.open();
+  printDocument.write("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>");
+  printDocument.close();
+  printDocument.title = title;
+  printDocument.body.textContent = message;
+  printDocument.body.style.fontFamily = "sans-serif";
+  printDocument.body.style.textAlign = "center";
+  printDocument.body.style.paddingTop = "50px";
+  return printWindow;
+}
+
+async function tryFallbackHTMLPrint(
+  data: ThermalReceiptData,
+  qrDataUrl: string | null,
+  targetWindow?: Window | null,
+): Promise<boolean> {
   try {
-    const printWindow = window.open("", "_blank", "width=350,height=600");
+    const printWindow = targetWindow === undefined
+      ? window.open("", "_blank", "width=350,height=600")
+      : targetWindow;
     if (!printWindow) {
       console.warn("Could not open print window");
       return false;
     }
+    if (printWindow.closed) {
+      console.warn("Print window was closed before printing");
+      return false;
+    }
     
     const html = buildThermalPrintHTML(data, qrDataUrl);
+    printWindow.document.open();
     printWindow.document.write(html);
     printWindow.document.close();
     reportQrRendererOutcome("thermal-html", "submitted");
@@ -396,7 +425,11 @@ async function tryFallbackHTMLPrint(data: ThermalReceiptData, qrDataUrl: string 
   }
 }
 
-export async function printThermalReceipt(data: ThermalReceiptData, qzTrayEnabled: boolean = false): Promise<boolean> {
+export async function printThermalReceipt(
+  data: ThermalReceiptData,
+  qzTrayEnabled: boolean = false,
+  targetWindow?: Window | null,
+): Promise<boolean> {
   const receipt = generateThermalReceipt(data);
   const hasResolvedQrValue = data.cae !== undefined && Object.prototype.hasOwnProperty.call(data.cae, "qrValue");
   const qrValue = hasResolvedQrValue
@@ -431,7 +464,7 @@ export async function printThermalReceipt(data: ThermalReceiptData, qzTrayEnable
   }
 
   if (!qzTrayEnabled) {
-    return tryFallbackHTMLPrint(data, qrDataUrl);
+    return tryFallbackHTMLPrint(data, qrDataUrl, targetWindow);
   }
 
   try {
@@ -480,11 +513,12 @@ export async function printThermalReceipt(data: ThermalReceiptData, qzTrayEnable
     // Print to QZ Tray
     await qz.print(config, printData as unknown as string[]);
     reportQrRendererOutcome("qz", "submitted");
+    if (targetWindow && !targetWindow.closed) targetWindow.close();
     return true;
   } catch {
     reportQrRendererOutcome("qz", "failed");
     console.warn("QZ Tray connection or print failed, falling back to HTML popup");
-    return tryFallbackHTMLPrint(data, qrDataUrl);
+    return tryFallbackHTMLPrint(data, qrDataUrl, targetWindow);
   }
 }
 

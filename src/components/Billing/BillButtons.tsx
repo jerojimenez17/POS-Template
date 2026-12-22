@@ -43,6 +43,7 @@ import {
 } from "@/utils/billing";
 import { formatAfipPointSaleErrorForUser, sanitizeAfipText } from "@/services/afip/point-sale-validation";
 import { isValidCae } from "@/services/afip/voucher-response";
+import { openPrintWindow } from "@/lib/print";
 
 interface props {
   session: Session | null;
@@ -648,10 +649,10 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, onSaleCr
                  autoFocus
                  onClick={async () => {
                    if (!acquireConfirmation()) return;
-                   const targetWin = printMode !== 'thermal' ? window.open("", "_blank") : null;
-                  if (targetWin) {
-                    targetWin.document.write("<html><head><title>Generando Documento...</title></head><body style='font-family:sans-serif; text-align:center; padding-top: 50px;'><h2>Generando comprobante, por favor espere...</h2></body></html>");
-                  }
+                   const targetWin = openPrintWindow(
+                     "Generando comprobante",
+                     "Generando comprobante, por favor espere...",
+                   );
 
                    try {
                      const caeResult = await createSale(true, false);
@@ -758,10 +759,10 @@ const BillButtonsDefault = ({ session, handlePrint, isEditing, orderId, onSaleCr
                  autoFocus
                  onClick={async () => {
                    if (!acquireConfirmation()) return;
-                   const targetWin = printMode !== 'thermal' ? window.open("", "_blank") : null;
-                  if (targetWin) {
-                    targetWin.document.write("<html><head><title>Generando Documento...</title></head><body style='font-family:sans-serif; text-align:center; padding-top: 50px;'><h2>Generando comprobante, por favor espere...</h2></body></html>");
-                  }
+                   const targetWin = openPrintWindow(
+                     "Generando remito",
+                     "Generando comprobante, por favor espere...",
+                   );
 
                    try {
                      const caeResult = await createSale(false, false);

@@ -23,6 +23,7 @@ import QRCode from "qrcode";
 import CAE from "@/models/CAE";
 import { buildReceiptBusinessInfo } from "@/lib/print/receipt-data";
 import { reportQrRendererOutcome } from "@/lib/print/qr-renderer-outcome";
+import { toast } from "sonner";
 import PriceEditInput from "./PriceEditInput";
 import DiscountControl from "./DiscountControl";
 
@@ -251,8 +252,21 @@ const PrintableTable = ({
       invoiceNumber: activeCaePrint?.nroComprobante,
     };
 
+    const targetWindow = targetWindowRef?.current ?? null;
     if (printMode === "thermal") {
-         await printThermalReceipt(receiptData, qzTrayEnabled ?? false);
+      try {
+        const printed = await printThermalReceipt(receiptData, qzTrayEnabled ?? false, targetWindow);
+        if (!printed) {
+          targetWindow?.close();
+          toast.error("Chrome bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio e intentá nuevamente.");
+        }
+      } catch (error) {
+        targetWindow?.close();
+        toast.error("No se pudo preparar la impresión térmica.");
+        console.error("Thermal receipt print failed", error);
+      } finally {
+        if (targetWindowRef?.current === targetWindow) targetWindowRef.current = null;
+      }
     } else {
       const content = document.createElement("div");
       content.innerHTML = buildPDFHTML(receiptData, {
@@ -273,20 +287,25 @@ const PrintableTable = ({
             ? `Factura_${activeCaePrint?.nroComprobante || "000000000000"}`
             : `Comprobante_${effectiveState.id || Date.now()}`;
 
-        await exportToPDF(content as HTMLElement, {
+        const result = await exportToPDF(content as HTMLElement, {
           documentTitle: filename,
           format: "a4",
           orientation: "portrait",
           margin: 10,
           filename: filename,
-          targetWindow: targetWindowRef?.current || null,
+          targetWindow,
         } as PrintOptions);
+        if (result === "downloaded") {
+          toast.info("Chrome bloqueó la ventana; el PDF se descargó. Abrilo para imprimirlo.");
+        }
         reportQrRendererOutcome("pdf", "submitted");
       } catch {
         reportQrRendererOutcome("pdf", "failed");
-        throw new Error("Invoice print failed");
+        targetWindow?.close();
+        toast.error("No se pudo generar el PDF.");
       } finally {
         document.body.removeChild(content);
+        if (targetWindowRef?.current === targetWindow) targetWindowRef.current = null;
       }
     }
   }, [effectiveState, session, printMode, billTypeDisplay, forceCae, qrSvgDataUrl, targetWindowRef, qzTrayEnabled, receiptBusinessInfo, isPresupuesto, serverQrValue]);
