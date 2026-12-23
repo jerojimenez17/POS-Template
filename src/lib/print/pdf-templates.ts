@@ -9,7 +9,7 @@ export interface PDFTemplateOptions {
   pointOfSale?: number | string;
 }
 
-export const PDF_LAYOUT_SCALE = 1.3;
+export const PDF_LAYOUT_SCALE = 1;
 
 export const PDF_A4_PAGE_STYLE =
   "@page { size: A4 portrait; margin: 10mm; } @media print { @page { size: A4 portrait; margin: 10mm; } html, body { width: 210mm; } }";
@@ -51,47 +51,48 @@ export const PDF_STYLES = `
     line-height: 1.4;
     color: #1a1a1a;
   }
-    .invoice-container { padding: calc(30px * var(--pdf-layout-scale)); width: min(calc(750px * var(--pdf-layout-scale)), 190mm); max-width: 100%; margin: 0 auto; overflow-wrap: anywhere; }
+  .invoice-container { padding: calc(20px * var(--pdf-layout-scale)); width: min(calc(750px * var(--pdf-layout-scale)), 190mm); max-width: 100%; margin: 0 auto; overflow-wrap: anywhere; }
     .pdf-page { min-height: 277mm; width: 190mm; max-width: 100%; margin: 0 auto; box-sizing: border-box; break-after: page; page-break-after: always; break-inside: avoid; overflow-wrap: anywhere; }
-  .header { text-align: center; margin-bottom: calc(20px * var(--pdf-layout-scale)); border-bottom: 2px solid #2563EB; padding-bottom: calc(15px * var(--pdf-layout-scale)); }
+  .pdf-page:last-child { break-after: auto; page-break-after: auto; }
+  .header { text-align: center; margin-bottom: calc(14px * var(--pdf-layout-scale)); border-bottom: 2px solid #2563EB; padding-bottom: calc(10px * var(--pdf-layout-scale)); }
   .company-name { font-size: calc(26px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; text-transform: uppercase; letter-spacing: 1px; line-height: 1.1; }
   .company-details { font-size: calc(12px * var(--pdf-layout-scale)); color: #666; margin-top: calc(5px * var(--pdf-layout-scale)); }
-  .invoice-box { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 6px; padding: calc(15px * var(--pdf-layout-scale)) calc(20px * var(--pdf-layout-scale)); margin: calc(15px * var(--pdf-layout-scale)) 0; display: flex; justify-content: space-between; align-items: center; max-width: 100%; }
+  .invoice-box { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 6px; padding: calc(10px * var(--pdf-layout-scale)) calc(14px * var(--pdf-layout-scale)); margin: calc(10px * var(--pdf-layout-scale)) 0; display: flex; justify-content: space-between; align-items: center; max-width: 100%; }
   .invoice-box-left { text-align: left; }
   .invoice-box-right { text-align: right; }
   .invoice-type { font-size: calc(18px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; margin-bottom: calc(4px * var(--pdf-layout-scale)); }
   .invoice-number { font-size: calc(14px * var(--pdf-layout-scale)); color: #666; }
-  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(15px * var(--pdf-layout-scale)); margin: calc(15px * var(--pdf-layout-scale)) 0; }
-  .info-section { background: #fff; border: 1px solid #E5E7EB; border-radius: calc(6px * var(--pdf-layout-scale)); padding: calc(12px * var(--pdf-layout-scale)); min-width: 0; }
-  .info-section-title { font-size: calc(11px * var(--pdf-layout-scale)); font-weight: 600; color: #2563EB; text-transform: uppercase; margin-bottom: calc(8px * var(--pdf-layout-scale)); border-bottom: 1px solid #E5E7EB; padding-bottom: calc(4px * var(--pdf-layout-scale)); }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(10px * var(--pdf-layout-scale)); margin: calc(10px * var(--pdf-layout-scale)) 0; }
+  .info-section { background: #fff; border: 1px solid #E5E7EB; border-radius: calc(6px * var(--pdf-layout-scale)); padding: calc(8px * var(--pdf-layout-scale)); min-width: 0; }
+  .info-section-title { font-size: calc(11px * var(--pdf-layout-scale)); font-weight: 600; color: #2563EB; text-transform: uppercase; margin-bottom: calc(4px * var(--pdf-layout-scale)); border-bottom: 1px solid #E5E7EB; padding-bottom: calc(3px * var(--pdf-layout-scale)); }
   .info-row { display: flex; justify-content: space-between; gap: calc(5px * var(--pdf-layout-scale)); margin-bottom: calc(5px * var(--pdf-layout-scale)); font-size: calc(12px * var(--pdf-layout-scale)); }
   .info-label { color: #666; font-weight: 500; }
   .info-value { font-weight: 600; color: #1a1a1a; }
-  table { width: 100%; max-width: 100%; border-collapse: collapse; margin: calc(15px * var(--pdf-layout-scale)) 0; overflow-wrap: anywhere; }
+  table { width: 100%; max-width: 100%; border-collapse: collapse; margin: calc(10px * var(--pdf-layout-scale)) 0; overflow-wrap: anywhere; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
   thead { background: #2563EB; color: #fff; }
-  th { padding: calc(10px * var(--pdf-layout-scale)) calc(8px * var(--pdf-layout-scale)); text-align: left; font-size: calc(11px * var(--pdf-layout-scale)); font-weight: 700; text-transform: uppercase; }
+  th { padding: calc(6px * var(--pdf-layout-scale)) calc(6px * var(--pdf-layout-scale)); text-align: left; font-size: calc(11px * var(--pdf-layout-scale)); font-weight: 700; text-transform: uppercase; }
   th:nth-child(2), th:nth-child(3), th:nth-child(4) { text-align: right; }
   tbody tr:nth-child(even) { background: #F9FAFB; }
-  td { padding: calc(10px * var(--pdf-layout-scale)) calc(8px * var(--pdf-layout-scale)); font-size: calc(13px * var(--pdf-layout-scale)); border-bottom: 1px solid #E5E7EB; word-wrap: break-word; }
+  td { padding: calc(6px * var(--pdf-layout-scale)) calc(6px * var(--pdf-layout-scale)); font-size: calc(13px * var(--pdf-layout-scale)); border-bottom: 1px solid #E5E7EB; word-wrap: break-word; }
   td:nth-child(2), td:nth-child(3), td:nth-child(4) { text-align: right; }
-  .totals-section { margin-top: calc(15px * var(--pdf-layout-scale)); border-top: 2px solid #2563EB; padding-top: calc(15px * var(--pdf-layout-scale)); }
-  .total-row { display: flex; justify-content: space-between; margin-bottom: calc(6px * var(--pdf-layout-scale)); font-size: calc(14px * var(--pdf-layout-scale)); font-weight: 500; }
-  .total-row.grand-total { font-size: calc(20px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; border-top: 1px solid #E5E7EB; padding-top: calc(10px * var(--pdf-layout-scale)); margin-top: calc(10px * var(--pdf-layout-scale)); }
+  .totals-section { margin-top: calc(10px * var(--pdf-layout-scale)); border-top: 2px solid #2563EB; padding-top: calc(10px * var(--pdf-layout-scale)); }
+  .total-row { display: flex; justify-content: space-between; margin-bottom: calc(4px * var(--pdf-layout-scale)); font-size: calc(14px * var(--pdf-layout-scale)); font-weight: 500; }
+  .total-row.grand-total { font-size: calc(18px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; border-top: 1px solid #E5E7EB; padding-top: calc(8px * var(--pdf-layout-scale)); margin-top: calc(8px * var(--pdf-layout-scale)); }
   .discount { color: #059669; }
-  .footer { margin-top: calc(20px * var(--pdf-layout-scale)); border-top: 1px solid #E5E7EB; padding-top: calc(15px * var(--pdf-layout-scale)); text-align: center; }
-  .cae-banner { display: flex; align-items: center; justify-content: space-between; gap: calc(20px * var(--pdf-layout-scale)); border-top: 2px solid #E5E7EB; margin-top: calc(30px * var(--pdf-layout-scale)); padding-top: calc(20px * var(--pdf-layout-scale)); max-width: 100%; }
-  .cae-qr { width: calc(110px * var(--pdf-layout-scale)); aspect-ratio: 1; flex-shrink: 0; background: #fff; padding: calc(4px * var(--pdf-layout-scale)); border: 1px solid #eee; border-radius: 4px; }
+  .footer { margin-top: calc(12px * var(--pdf-layout-scale)); border-top: 1px solid #E5E7EB; padding-top: calc(10px * var(--pdf-layout-scale)); text-align: center; }
+  .cae-banner { display: flex; align-items: center; justify-content: space-between; gap: calc(12px * var(--pdf-layout-scale)); border-top: 2px solid #E5E7EB; margin-top: calc(16px * var(--pdf-layout-scale)); padding-top: calc(12px * var(--pdf-layout-scale)); max-width: 100%; }
+  .cae-qr { width: calc(90px * var(--pdf-layout-scale)); aspect-ratio: 1; flex-shrink: 0; background: #fff; padding: calc(4px * var(--pdf-layout-scale)); border: 1px solid #eee; border-radius: 4px; }
   .cae-qr img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; }
   .cae-info { flex: 1; text-align: center; }
-  .cae-info-title { font-weight: 700; font-size: calc(16px * var(--pdf-layout-scale)); text-transform: uppercase; margin-bottom: calc(8px * var(--pdf-layout-scale)); letter-spacing: calc(0.5px * var(--pdf-layout-scale)); }
-  .cae-info-text { font-size: calc(14px * var(--pdf-layout-scale)); margin-bottom: calc(4px * var(--pdf-layout-scale)); }
+  .cae-info-title { font-weight: 700; font-size: calc(14px * var(--pdf-layout-scale)); text-transform: uppercase; margin-bottom: calc(5px * var(--pdf-layout-scale)); letter-spacing: calc(0.5px * var(--pdf-layout-scale)); }
+  .cae-info-text { font-size: calc(12px * var(--pdf-layout-scale)); margin-bottom: calc(4px * var(--pdf-layout-scale)); }
   .cae-info-text span.label { font-weight: 700; color: #4B5563; }
-  .cae-logo { width: calc(110px * var(--pdf-layout-scale)); flex-shrink: 0; text-align: center; opacity: 0.6; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .cae-logo-inner { border: 2px dashed #D1D5DB; padding: calc(15px * var(--pdf-layout-scale)) calc(10px * var(--pdf-layout-scale)); border-radius: calc(4px * var(--pdf-layout-scale)); font-weight: 700; font-size: calc(12px * var(--pdf-layout-scale)); color: #9CA3AF; width: 100%; }
-  .legal-text { font-size: calc(10px * var(--pdf-layout-scale)); color: #6B7280; font-style: italic; line-height: 1.3; margin-top: calc(12px * var(--pdf-layout-scale)); padding-top: calc(12px * var(--pdf-layout-scale)); border-top: 1px solid #E5E7EB; max-width: calc(400px * var(--pdf-layout-scale)); margin-left: auto; margin-right: auto; text-align: center; }
-  .thank-you { font-size: calc(16px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; text-align: center; margin-top: calc(30px * var(--pdf-layout-scale)); }
+  .cae-logo { width: calc(90px * var(--pdf-layout-scale)); flex-shrink: 0; text-align: center; opacity: 0.6; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .cae-logo-inner { border: 2px dashed #D1D5DB; padding: calc(10px * var(--pdf-layout-scale)) calc(8px * var(--pdf-layout-scale)); border-radius: calc(4px * var(--pdf-layout-scale)); font-weight: 700; font-size: calc(12px * var(--pdf-layout-scale)); color: #9CA3AF; width: 100%; }
+  .legal-text { font-size: calc(9px * var(--pdf-layout-scale)); color: #6B7280; font-style: italic; line-height: 1.3; margin-top: calc(8px * var(--pdf-layout-scale)); padding-top: calc(8px * var(--pdf-layout-scale)); border-top: 1px solid #E5E7EB; max-width: calc(400px * var(--pdf-layout-scale)); margin-left: auto; margin-right: auto; text-align: center; }
+  .thank-you { font-size: calc(14px * var(--pdf-layout-scale)); font-weight: 700; color: #2563EB; text-align: center; margin-top: calc(16px * var(--pdf-layout-scale)); }
 `;
 
 export function buildPDFHTML(
@@ -212,51 +213,23 @@ export function buildPDFHTML(
       </div>`
     : "";
 
-  const pageSize = 18;
-  const itemPages = Array.from({ length: Math.max(1, Math.ceil(receiptData.products.length / pageSize)) }, (_, pageIndex) =>
-    receiptData.products.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
-      .map(p => `
+  const firstPageProductLimit = 5;
+  const continuationPageProductLimit = 12;
+  const productPages: typeof receiptData.products[] = [];
+  productPages.push(receiptData.products.slice(0, firstPageProductLimit));
+  for (let offset = firstPageProductLimit; offset < receiptData.products.length; offset += continuationPageProductLimit) {
+    productPages.push(receiptData.products.slice(offset, offset + continuationPageProductLimit));
+  }
+  const itemPages = productPages.map((products) => products
+    .map(p => `
         <tr>
           <td>${escapeHtml(p.description)}</td>
           <td>${escapeHtml(p.amount)}</td>
           <td>$${escapeHtml(p.unitPrice.toFixed(2))}</td>
           <td>$${escapeHtml(p.subtotal.toFixed(2))}</td>
-        </tr>`).join(""),
-  );
+        </tr>`).join(""));
   const table = (rows: string) => `<table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${rows}</tbody></table>`;
-
-  return `
-    <div class="invoice-container" style="max-width: 100%;">
-      <div class="pdf-page">
-      <div class="header">
-        <div class="company-name">${escapeHtml(receiptData.businessName)}</div>
-        ${isOfficialInvoice && receiptData.businessInfo?.razonSocial ? `<div class="company-details">${escapeHtml(receiptData.businessInfo.razonSocial)}</div>` : ""}
-      </div>
-
-      <div class="invoice-box">
-        <div class="invoice-box-left">
-           <div class="invoice-type">${escapeHtml(billType)}</div>
-          ${invoiceNumberFormatted ? `<div class="invoice-number">N° ${escapeHtml(invoiceNumberFormatted)}</div>` : ""}
-        </div>
-        <div class="invoice-box-right">
-          <div class="info-row" style="margin: 0; justify-content: flex-end; gap: 6px;">
-            <span class="info-label">Fecha:</span>
-             <span class="info-value">${escapeHtml(dateFormatted)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="info-grid">
-       ${clientInfo}
-       ${isCreditNote && receiptData.originalAssociation ? `<div class="info-section"><div class="info-section-title">Comprobante original asociado</div><div class="info-row"><span class="info-label">Tipo:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.billType)}</span></div><div class="info-row"><span class="info-label">Número:</span><span class="info-value">${escapeHtml(formatInvoiceNumberFull(receiptData.originalAssociation.number, receiptData.originalAssociation.pointOfSale))}</span></div><div class="info-row"><span class="info-label">CAE original:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.cae)}</span></div></div>` : ""}
-        ${businessInfo}
-      </div>
-
-      ${table(itemPages[0] ?? "")}
-      </div>
-      ${itemPages.slice(1).map((rows) => `<div class="pdf-page">${table(rows)}</div>`).join("")}
-      <div class="pdf-page">
-
+  const invoiceSummary = `
       <div class="totals-section">
         <div class="total-row"><span>Subtotal</span><span>$${escapeHtml(subtotal.toFixed(2))}</span></div>
         ${discountRow}
@@ -265,8 +238,42 @@ export function buildPDFHTML(
 
       ${caeSection}
 
-      <div class="thank-you">${isPresupuesto ? "Presupuesto — No válido como factura" : "¡Gracias por su compra!"}</div>
-      </div>
+      <div class="thank-you">${isPresupuesto ? "Presupuesto — No válido como factura" : "¡Gracias por su compra!"}</div>`;
+
+  return `
+    <div class="invoice-container" style="max-width: 100%;">
+      ${itemPages.map((rows, pageIndex) => `
+        <div class="pdf-page">
+          ${pageIndex === 0 ? `
+            <div class="header">
+              <div class="company-name">${escapeHtml(receiptData.businessName)}</div>
+              ${isOfficialInvoice && receiptData.businessInfo?.razonSocial ? `<div class="company-details">${escapeHtml(receiptData.businessInfo.razonSocial)}</div>` : ""}
+            </div>
+
+            <div class="invoice-box">
+              <div class="invoice-box-left">
+                <div class="invoice-type">${escapeHtml(billType)}</div>
+                ${invoiceNumberFormatted ? `<div class="invoice-number">N° ${escapeHtml(invoiceNumberFormatted)}</div>` : ""}
+              </div>
+              <div class="invoice-box-right">
+                <div class="info-row" style="margin: 0; justify-content: flex-end; gap: 6px;">
+                  <span class="info-label">Fecha:</span>
+                  <span class="info-value">${escapeHtml(dateFormatted)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="info-grid">
+              ${clientInfo}
+              ${isCreditNote && receiptData.originalAssociation ? `<div class="info-section"><div class="info-section-title">Comprobante original asociado</div><div class="info-row"><span class="info-label">Tipo:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.billType)}</span></div><div class="info-row"><span class="info-label">Número:</span><span class="info-value">${escapeHtml(formatInvoiceNumberFull(receiptData.originalAssociation.number, receiptData.originalAssociation.pointOfSale))}</span></div><div class="info-row"><span class="info-label">CAE original:</span><span class="info-value">${escapeHtml(receiptData.originalAssociation.cae)}</span></div></div>` : ""}
+              ${businessInfo}
+            </div>
+          ` : ""}
+
+          ${table(rows)}
+          ${pageIndex === itemPages.length - 1 ? invoiceSummary : ""}
+        </div>
+      `).join("")}
     </div>
   `;
 }
